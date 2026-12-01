@@ -20,24 +20,30 @@
                 <div class="relative group cursor-pointer w-full h-48 rounded-[2rem] border-2 border-dashed border-white/10 hover:border-violet-500/50 transition-all flex flex-col items-center justify-center overflow-hidden bg-black/20"
                     (click)="fileInput.click()">
 
-                    @if (formData.cover_image_url) {
-                    <img [src]="formData.cover_image_url"
+                    @if (coverPreview || formData.cover_image_url) {
+                    <img [src]="coverPreview || formData.cover_image_url"
                         class="absolute inset-0 w-full h-full object-cover opacity-60">
                     <div
                         class="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity">
                         <span class="text-[10px] text-white font-bold uppercase tracking-widest">Cambiar Imagen</span>
                     </div>
+                    <button type="button" (click)="$event.stopPropagation(); removeImage()"
+                        class="absolute bottom-4 right-4 z-10 px-4 py-2 rounded-xl bg-red-900 text-red-100 text-xs">
+                        Quitar imagen
+                    </button>
                     } @else {
                     <div class="flex flex-col items-center gap-2">
                         <svg class="w-8 h-8 text-white/20" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path d="M12 4v16m8-8H4" stroke-width="2" />
                         </svg>
-                        <span class="text-[9px] font-bold text-white/30 uppercase tracking-widest">{{ uploading ?
-                            'Subiendo...' : 'Subir Imagen' }}</span>
+                        <span class="text-[9px] font-bold text-white/30 uppercase tracking-widest">Seleccionar imagen</span>
                     </div>
                     }
-                    <input #fileInput type="file" (change)="uploadImage($event)" class="hidden" accept="image/*">
+                    <input #fileInput type="file" (change)="selectImage($event)" class="hidden" accept="image/*">
                 </div>
+                @if (coverError) {
+                    <p role="alert" class="text-sm text-red-300">{{ coverError }}</p>
+                }
             </div>
 
             <div class="grid grid-cols-2 gap-6">
@@ -106,7 +112,10 @@
         </div>
 
         <div class="p-8 bg-black/40 border-t border-white/5">
-            <button (click)="onSubmit()" [disabled]="uploading || !formData.title || !formData.content"
+            @if (saveMessage) {
+                <p class="text-sm text-red-300" role="alert">{{ saveMessage }}</p>
+            }
+            <button (click)="onSubmit()" [disabled]="saving || !formData.title || !formData.content"
                 class="w-full py-5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white font-black tracking-[0.3em] uppercase text-[10px] hover:brightness-110 active:scale-95 transition-all disabled:opacity-20">
                 Guardar Reseña
             </button>

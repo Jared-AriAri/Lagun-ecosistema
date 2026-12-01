@@ -1,5 +1,8 @@
 import { Injectable, inject } from '@angular/core';
+import { AuthService } from '../core/auth/auth.service';
 import { SupabaseService } from './supabase.service';
+import { queryWithOptionalAuthor } from './publication-author-query';
+import { publicContent, readPublicContent } from '../core/offline/public-content-cache';
 
 export interface NewsArticle {
     id: string;
@@ -23,75 +26,58 @@ export interface NewsArticle {
 @Injectable({ providedIn: 'root' })
 export class NewsService {
     private supa = inject(SupabaseService);
+    private auth = inject(AuthService);
 
-    async getPublishedNews(): Promise<NewsArticle[]> {
-        const { data, error } = await this.supa.supabase
-            .from('news_articles')
-            .select(`
-                *,
-                news_categories!news_articles_category_id_fkey ( name ),
-                profiles:author_id ( id, full_name, avatar_url )
-            `)
-            .eq('status', 'published')
-            .order('published_at', { ascending: false });
-
-        if (error) {
-            console.error('Supabase getPublishedNews error:', JSON.stringify(error, null, 2), error);
-            throw error;
-        }
-
-        return (data || []).map((art: any) => this.formatArticle(art));
+    private publishedQuery(includeAuthor: boolean) {
+        const columns = '*, news_categories!news_articles_category_id_fkey ( name )';
+        const withAuthor = `${columns}, profiles:author_id ( id, full_name, avatar_url )` as const;
+        const table = this.supa.supabase.from('news_articles');
+        return (includeAuthor ? table.select(withAuthor) : table.select(columns)).eq('status', 'published');
     }
 
-    async getCategories() {
-        const { data, error } = await this.supa.supabase
+    async getPublishedNews(recent = false): Promise<NewsArticle[]> {
+        const key = recent ? 'news_articles-recent' : 'news_articles-published';
+        const data = await publicContent(key, () => queryWithOptionalAuthor(this.auth.isLoggedInSnapshot(), (includeAuthor) => {
+            const query = this.publishedQuery(includeAuthor).order('published_at', { ascending: false });
+            return recent ? query.limit(6) : query;
+        }), () => readPublicContent<NewsArticle[]>(recent ? 'news_articles-published' : 'news_articles-recent'));
+
+        const articles = (data ?? []).map((article) => this.formatArticle(article));
+        return recent ? articles.slice(0, 6) : articles;
+    }
+
+    async getCategories(): Promise<{ id: string; name: string }[]> {
+        return await publicContent('news_categories', () => this.supa.supabase
             .from('news_categories')
             .select('id, name')
-            .order('name', { ascending: true });
-
-        if (error) {
-            console.error('Supabase getCategories error:', JSON.stringify(error, null, 2), error);
-            throw error;
-        }
-
-        return data || [];
+            .order('name', { ascending: true })) ?? [];
     }
 
     async getNewsBySlug(slug: string): Promise<NewsArticle> {
         const cleanSlug = (slug || '').trim();
-
-        const { data, error } = await this.supa.supabase
-            .from('news_articles')
-            .select(`
-                *,
-                news_categories!news_articles_category_id_fkey ( name ),
-                profiles:author_id ( id, full_name, avatar_url )
-            `)
-            .eq('slug', cleanSlug)
-            .eq('status', 'published')
-            .maybeSingle();
-
-        if (error) {
-            console.error('Supabase getNewsBySlug error:', JSON.stringify(error, null, 2), error);
-            throw error;
-        }
+        const data = await publicContent('news_articles-detail:' + cleanSlug,
+            () => queryWithOptionalAuthor(this.auth.isLoggedInSnapshot(), (includeAuthor) =>
+                this.publishedQuery(includeAuthor).eq('slug', cleanSlug).maybeSingle()),
+            async () => {
+                const recent = await readPublicContent<NewsArticle[]>('news_articles-recent');
+                const published = await readPublicContent<NewsArticle[]>('news_articles-published');
+                return recent?.find((article) => article.slug === cleanSlug)
+                    ?? published?.find((article) => article.slug === cleanSlug);
+            });
 
         if (!data) {
             throw new Error(`No se encontró una noticia publicada con slug: ${cleanSlug}`);
         }
-
         return this.formatArticle(data);
     }
 
-    private formatArticle(art: any): NewsArticle {
+    private formatArticle(article: any): NewsArticle {
         return {
-            ...art,
-            news_categories: Array.isArray(art.news_categories)
-                ? art.news_categories[0] ?? null
-                : art.news_categories ?? null,
-            profiles: Array.isArray(art.profiles)
-                ? art.profiles[0] ?? null
-                : art.profiles ?? null
+            ...article,
+            news_categories: Array.isArray(article.news_categories)
+                ? article.news_categories[0] ?? null : article.news_categories ?? null,
+            profiles: Array.isArray(article.profiles)
+                ? article.profiles[0] ?? null : article.profiles ?? null,
         };
     }
 }

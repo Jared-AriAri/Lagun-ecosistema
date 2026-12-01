@@ -3,7 +3,9 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { SupabaseService } from './services/supabase.service';
-import { RealtimeChannel, Subscription } from '@supabase/supabase-js';
+import { AuthService } from './core/auth/auth.service';
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import type { Subscription } from 'rxjs';
 
 interface TvItem {
     id: string;
@@ -41,6 +43,7 @@ export class TvComponent implements OnInit, OnDestroy {
     @ViewChild('searchInput') searchInput!: ElementRef<HTMLInputElement>;
 
     private supabaseService = inject(SupabaseService);
+    private auth = inject(AuthService);
     private router = inject(Router);
     private ngZone = inject(NgZone);
     private cdr = inject(ChangeDetectorRef);
@@ -117,10 +120,9 @@ export class TvComponent implements OnInit, OnDestroy {
     }
 
     private async initAuthSession() {
-        const client = this.supabaseService.supabase;
-
+        await this.auth.init();
         try {
-            const { data: { session } } = await client.auth.getSession();
+            const session = this.auth.sessionSnapshot();
             if (session?.user) {
                 await this.loadUserProfile(session.user.id, session.user.email);
             } else {
@@ -136,19 +138,17 @@ export class TvComponent implements OnInit, OnDestroy {
         }
 
         if (!this.authSubscription) {
-            const { data: { subscription } } = client.auth.onAuthStateChange(async (event, session) => {
+            this.authSubscription = this.auth.sessionChanges().subscribe((session) => {
                 this.ngZone.run(async () => {
-                    if (session?.user) {
+                    if (session?.user && this.currentUser?.id !== session.user.id) {
                         await this.loadUserProfile(session.user.id, session.user.email);
-                    } else {
+                    } else if (!session) {
                         this.currentUser = null;
                     }
                     this.isAuthLoading = false;
                     this.cdr.detectChanges();
                 });
             });
-
-            this.authSubscription = subscription;
         }
     }
 
@@ -202,12 +202,12 @@ export class TvComponent implements OnInit, OnDestroy {
     }
 
     async onLogout() {
-        try {
-            await this.supabaseService.supabase.auth.signOut();
-            this.isOffline = false;
-        } catch (error) {
+        if (!await this.auth.signOut()) {
             this.isOffline = true;
+            this.cdr.detectChanges();
+            return;
         }
+        this.isOffline = false;
         this.currentUser = null;
         this.focusedZone = 'grid';
         this.cdr.detectChanges();

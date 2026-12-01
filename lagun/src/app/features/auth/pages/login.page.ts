@@ -2,7 +2,7 @@ import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
-import { AuthService } from '../../../core/auth/auth.service';
+import { AuthService, PlatformSessionOccupied } from '../../../core/auth/auth.service';
 
 @Component({
   selector: 'app-login-page',
@@ -43,7 +43,9 @@ export class LoginPage {
       const data = await this.auth.signInWithPasskey();
       await this.handlePostLogin(data);
     } catch (e: any) {
-      this.errorMsg = 'El inicio de sesión biométrico falló o no está configurado.';
+      this.errorMsg = e instanceof PlatformSessionOccupied
+        ? e.message
+        : 'El inicio de sesión biométrico falló o no está configurado.';
     } finally {
       this.loading = false;
     }

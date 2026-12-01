@@ -1,0 +1,3 @@
+Líneas instrumentadas: 1136
+Líneas ejecutadas: 1033
+Cobertura de líneas: 90.93%

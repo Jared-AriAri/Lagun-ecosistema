@@ -15,6 +15,8 @@ class ProfileTab extends StatefulWidget {
   final String? errorMessage;
   final VoidCallback onSave;
   final VoidCallback onLogout;
+  final VoidCallback? onCreateNews;
+  final VoidCallback? onOpenDirectorio;
   final Function(String newAvatarUrl)? onAvatarChanged;
   final Future<XFile?> Function()? avatarPickerOverride;
   final String? Function()? avatarUserIdOverride;
@@ -35,6 +37,8 @@ class ProfileTab extends StatefulWidget {
     this.errorMessage,
     required this.onSave,
     required this.onLogout,
+    this.onCreateNews,
+    this.onOpenDirectorio,
     this.onAvatarChanged,
     this.avatarPickerOverride,
     this.avatarUserIdOverride,
@@ -226,6 +230,36 @@ class _ProfileTabState extends State<ProfileTab> {
             ),
           ],
           const SizedBox(height: 24),
+          if (widget.onOpenDirectorio != null) ...[
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: widget.onOpenDirectorio,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.cyanAccent,
+                  side: const BorderSide(color: Colors.cyanAccent),
+                ),
+                icon: const Icon(Icons.contacts_outlined),
+                label: const Text('Fuentes de noticias'),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (widget.onCreateNews != null) ...[
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: widget.onCreateNews,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.greenAccent,
+                  side: const BorderSide(color: Colors.greenAccent),
+                ),
+                icon: const Icon(Icons.post_add),
+                label: const Text('Nueva noticia'),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           if (widget.errorMessage != null)
             Container(
               width: double.infinity,

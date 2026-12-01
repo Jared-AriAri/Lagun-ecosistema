@@ -1,5 +1,7 @@
-import { Component, OnInit, inject, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectorRef, DestroyRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { fromEvent, merge } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../core/auth/auth.service';
 import { SupabaseService } from '../../../services/supabase.service';
@@ -14,12 +16,14 @@ export class MiCuentaPage implements OnInit {
     private auth = inject(AuthService);
     private supa = inject(SupabaseService);
     private cd = inject(ChangeDetectorRef);
+    private destroy = inject(DestroyRef);
 
     email = '';
     role = '';
     fullName = '';
     bio = '';
     avatarUrl = '';
+    readOnly = false;
 
     loading = false;
     successMsg = '';
@@ -28,20 +32,22 @@ export class MiCuentaPage implements OnInit {
     uploadingImage = false;
 
     ngOnInit() {
-        this.loadData();
+        merge(this.auth.profileChanges(), fromEvent(window, 'online'), fromEvent(window, 'offline'))
+            .pipe(takeUntilDestroyed(this.destroy))
+            .subscribe(() => this.loadData());
     }
 
     loadData() {
         const session = this.auth.sessionSnapshot();
-        this.email = session?.user?.email || '';
         const profile = this.auth.profileSnapshot();
-        if (profile) {
-            this.role = profile.role;
-            this.fullName = profile.full_name || '';
-            this.bio = profile.bio || '';
-            this.avatarUrl = profile.avatar_url || '';
-        }
-        this.cd.detectChanges();
+        const offlineProfile = this.auth.offlineProfileSnapshot();
+        this.readOnly = !session || navigator.onLine === false;
+        this.email = this.readOnly ? '' : session?.user.email ?? '';
+        this.role = this.readOnly ? '' : profile?.role ?? '';
+        this.fullName = offlineProfile?.full_name ?? profile?.full_name ?? '';
+        this.bio = this.readOnly ? '' : profile?.bio ?? '';
+        this.avatarUrl = this.readOnly ? '' : profile?.avatar_url ?? '';
+        this.cd.markForCheck();
     }
 
     onDragOver(e: DragEvent) {
@@ -70,6 +76,7 @@ export class MiCuentaPage implements OnInit {
     }
 
     async handleFile(file: File) {
+        if (this.readOnly) return;
         if (!file.type.startsWith('image/')) {
             this.errorMsg = 'Archivo no válido';
             return;
@@ -111,7 +118,7 @@ export class MiCuentaPage implements OnInit {
     }
 
     async saveProfile() {
-        if (this.loading || this.uploadingImage) return;
+        if (this.readOnly || this.loading || this.uploadingImage) return;
 
         this.loading = true;
         this.errorMsg = '';

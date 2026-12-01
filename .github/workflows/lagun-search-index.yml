@@ -1,0 +1,33 @@
+name: LAGUN Search Index
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lagun-production-search-index
+  cancel-in-progress: false
+
+jobs:
+  index:
+    if: vars.LAGUN_SEARCH_ENABLED == 'true' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Actualizar publicaciones en Elasticsearch
+        run: node lagun/search/reindex.mjs
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          ELASTICSEARCH_URL: ${{ vars.ELASTICSEARCH_URL }}
+          ELASTICSEARCH_INDEX_KEY: ${{ secrets.ELASTICSEARCH_INDEX_KEY }}

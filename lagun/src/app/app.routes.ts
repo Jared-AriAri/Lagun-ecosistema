@@ -1,36 +1,28 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, Routes } from '@angular/router';
 import { PublicLayoutComponent } from './layouts/public-layout/public-layout.component';
 import { AdminGuard } from './core/auth/admin.guard';
 import { AuthGuard } from './core/auth/auth.guard';
+import { AuthService } from './core/auth/auth.service';
+import { LAGUN_BROWSER_PLATFORM, SupabaseService } from './services/supabase.service';
 
 export const routes: Routes = [
   {
     path: 'tv',
-    loadComponent: () =>
-      import('./tv').then((m) => m.TvComponent),
-  },
-  {
-    path: 'tv/login',
-    loadComponent: () =>
-      import('./tv/auth/pages/login.page').then((m) => m.LoginPage),
-  },
-  {
-    path: 'tv/register',
-    loadComponent: () =>
-      import('./tv/auth/pages/register.page').then((m) => m.RegisterPage),
-  },
-  {
-    path: 'tv/:type/:slug',
-    loadComponent: () =>
-      import('./tv/detials/tv-detail').then((m) => m.TvDetailComponent),
-  },
-  {
-    path: 'tv/confirm-email',
-    loadComponent: () => import('./tv/auth/pages/confirm-email.page').then((m) => m.ConfirmEmailPage),
+    providers: [{ provide: LAGUN_BROWSER_PLATFORM, useValue: 'tv' }, SupabaseService, AuthService],
+    resolve: { sessionReady: () => inject(AuthService).init() },
+    children: [
+      { path: '', pathMatch: 'full', loadComponent: () => import('./tv').then((m) => m.TvComponent) },
+      { path: 'login', loadComponent: () => import('./tv/auth/pages/login.page').then((m) => m.LoginPage) },
+      { path: 'register', loadComponent: () => import('./tv/auth/pages/register.page').then((m) => m.RegisterPage) },
+      { path: 'confirm-email', loadComponent: () => import('./tv/auth/pages/confirm-email.page').then((m) => m.ConfirmEmailPage) },
+      { path: ':type/:slug', loadComponent: () => import('./tv/detials/tv-detail').then((m) => m.TvDetailComponent) },
+    ],
   },
   {
     path: '',
     component: PublicLayoutComponent,
+    resolve: { sessionReady: () => inject(AuthService).init() },
     children: [
       {
         path: '',
@@ -79,13 +71,22 @@ export const routes: Routes = [
       },
       {
         path: 'mi-cuenta',
-        canActivate: [AuthGuard],
+        canActivate: [async () => {
+          const auth = inject(AuthService);
+          const router = inject(Router);
+          return await auth.isLoggedIn() || auth.offlineProfileSnapshot() ? true : router.parseUrl('/login');
+        }],
         loadComponent: () =>
           import('./features/profile/pages/mi-cuenta.page').then((m) => m.MiCuentaPage),
       },
       {
         path: 'writer',
-        canActivate: [AuthGuard],
+        canActivate: [async () => {
+          const auth = inject(AuthService);
+          const router = inject(Router);
+          await auth.init();
+          return auth.editorIdentity() ? true : router.parseUrl(auth.isLoggedInSnapshot() ? '/' : '/login');
+        }],
         loadComponent: () =>
           import('./features/writer/pages/writer.page').then((m) => m.WriterPage),
       },

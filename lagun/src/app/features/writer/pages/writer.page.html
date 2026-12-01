@@ -45,6 +45,30 @@
                 </div>
             </div>
 
+            @if (saveMessage && !showNewsModal && !showReviewModal) {
+                <p role="alert" class="text-sm text-red-300">{{ saveMessage }}</p>
+            }
+            @if (sync.pending().length || sync.synced()) {
+                <section aria-label="Sincronización editorial" class="rounded-2xl border border-cyan-400/20 bg-[#110D1A] p-4 text-sm">
+                    <p role="status" class="text-cyan-200">
+                        @if (sync.syncing()) { Sincronizando… }
+                        @else if (sync.pending().length) { Cambios guardados en este dispositivo }
+                        @else { Cambios sincronizados con Supabase }
+                    </p>
+                    @for (change of sync.pending(); track change.key) {
+                        <div class="mt-2 flex flex-wrap items-center gap-3 text-white/80">
+                            <span>{{ change.values['title'] }} · {{ change.problem || 'Pendiente de sincronizar' }}</span>
+                            @if (change.problem) {
+                                <button type="button" class="underline text-red-200" (click)="discardPending(change)">Descartar cambio local</button>
+                            }
+                        </div>
+                    }
+                    @if (sync.online() && sync.pending().length && !sync.syncing()) {
+                        <button type="button" class="mt-3 underline text-cyan-200" (click)="sync.sync()">Sincronizar ahora</button>
+                    }
+                </section>
+            }
+
             <div
                 class="rounded-[2.2rem] border border-white/10 bg-[#110D1A]/80 backdrop-blur-2xl shadow-[0_20px_80px_-30px_rgba(0,0,0,0.9)] overflow-hidden">
                 <div class="absolute inset-0 pointer-events-none"></div>
@@ -232,9 +256,9 @@
 </div>
 
 @if (showNewsModal) {
-<app-news-modal [item]="selectedItem" (close)="closeModals()" (save)="handleSave($event)"></app-news-modal>
+<app-news-modal [item]="selectedItem" [saving]="saving" [saveMessage]="saveMessage" (close)="closeModals()" (save)="handleSave($event)"></app-news-modal>
 }
 
 @if (showReviewModal) {
-<app-review-modal [item]="selectedItem" (close)="closeModals()" (save)="handleSave($event)"></app-review-modal>
+<app-review-modal [item]="selectedItem" [saving]="saving" [saveMessage]="saveMessage" (close)="closeModals()" (save)="handleSave($event)"></app-review-modal>
 }

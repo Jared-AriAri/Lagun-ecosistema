@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>LAGUN usa la cámara para tomar fotos de portada de las noticias.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>LAGUN permite elegir una foto de la galería para tu perfil.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

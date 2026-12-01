@@ -1,15 +1,28 @@
-import { Component, OnInit, inject, signal, computed } from '@angular/core';
+import { Component, OnInit, inject, signal, computed, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
+import { PublicationSearchService, type PublicationSort } from '../../../services/publication-search.service';
 import { ReviewService, ReviewArticle } from '../../../services/review.service';
 
 @Component({
   standalone: true,
   imports: [CommonModule, RouterModule],
+  providers: [PublicationSearchService],
   templateUrl: './reviews-list.page.html'
 })
 export class ReviewsListPage implements OnInit {
   private reviewService = inject(ReviewService);
+
+  private search = inject(PublicationSearchService);
+
+  constructor() {
+    effect((onCleanup) => this.search.schedule('reviews', this.searchQuery(), this.searchGroup(), this.sortOrder(), onCleanup));
+  }
+
+  private searchGroup() {
+    const group = this.selectedGenre();
+    return group === 'TODOS' ? '' : group;
+  }
 
   allReviews = signal<ReviewArticle[]>([]);
   genresList = signal<string[]>([]);
@@ -18,13 +31,23 @@ export class ReviewsListPage implements OnInit {
 
   searchQuery = signal('');
   selectedGenre = signal('TODOS');
-  sortOrder = signal<'recientes' | 'antiguos' | 'mejor-score'>('recientes');
+  sortOrder = signal<PublicationSort>('recientes');
 
   filteredReviews = computed(() => {
     let results = [...this.allReviews()];
-    const query = this.searchQuery().trim().toLowerCase();
+    const searchText = this.searchQuery().trim();
+    const query = searchText.toLowerCase();
     const genre = this.selectedGenre();
     const order = this.sortOrder();
+
+    const ids = this.search.results('reviews', searchText, this.searchGroup(), order);
+    if (ids !== null) {
+      const byId = new Map(results.map((entry) => [entry.id, entry]));
+      return ids.flatMap((id) => {
+        const entry = byId.get(id);
+        return entry ? [entry] : [];
+      });
+    }
 
     if (query) {
       results = results.filter((r) =>
@@ -47,7 +70,7 @@ export class ReviewsListPage implements OnInit {
 
       const dateA = new Date(a.updated_at || a.created_at || 0).getTime();
       const dateB = new Date(b.updated_at || b.created_at || 0).getTime();
-      return order === 'recientes' ? dateB - dateA : dateA - dateB;
+      return order === 'antiguos' ? dateA - dateB : dateB - dateA;
     });
 
     return results;
@@ -70,7 +93,7 @@ export class ReviewsListPage implements OnInit {
       console.error('Error cargando reseñas:', JSON.stringify(error, null, 2), error);
       this.allReviews.set([]);
       this.genresList.set(['TODOS']);
-      this.errorMessage.set(error?.message || 'No se pudieron cargar las reseñas.');
+      this.errorMessage.set('No se pudieron cargar las reseñas.');
     } finally {
       this.loading.set(false);
     }
@@ -78,14 +101,17 @@ export class ReviewsListPage implements OnInit {
 
   onSearch(event: Event) {
     const value = (event.target as HTMLInputElement).value ?? '';
+    const wasSearching = this.searchQuery().trim().length > 0;
     this.searchQuery.set(value);
+    if (!value.trim()) this.sortOrder.set('recientes');
+    else if (!wasSearching) this.sortOrder.set('relevancia');
   }
 
   filterByGenre(name: string) {
     this.selectedGenre.set(name);
   }
 
-  setSort(order: 'recientes' | 'antiguos' | 'mejor-score') {
+  setSort(order: PublicationSort) {
     this.sortOrder.set(order);
   }
 

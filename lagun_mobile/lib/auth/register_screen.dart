@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../widgets/home_screen.dart';
+import 'credential_rules.dart';
 import 'email_confirmation_screen.dart';
+import 'platform_session.dart';
 
 typedef RegisterAccountCallback =
     Future<RegistrationResult> Function({
@@ -41,16 +43,36 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String? _errorMessage;
 
   Future<void> _register() async {
+    if (_isLoading) return;
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    final fullName = _nameController.text.trim();
+    if (fullName.isEmpty || email.isEmpty || password.trim().isEmpty) {
+      setState(() => _errorMessage = 'Ingresa tu nombre, correo y contraseña.');
+      return;
+    }
+    if (!isValidEmail(email)) {
+      setState(
+        () => _errorMessage = 'Revisa el formato y la longitud del correo.',
+      );
+      return;
+    }
+    if (password.length < minNewPasswordLength ||
+        password.length > maxPasswordLength) {
+      setState(
+        () => _errorMessage =
+            'La contraseña debe tener entre $minNewPasswordLength y $maxPasswordLength caracteres.',
+      );
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
     try {
-      final email = _emailController.text.trim();
-      final password = _passwordController.text.trim();
-      final fullName = _nameController.text.trim();
-
       final RegistrationResult result;
       if (widget.registerAccount != null) {
         result = await widget.registerAccount!(
@@ -58,10 +80,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
           password: password,
         );
       } else {
-        final response = await Supabase.instance.client.auth.signUp(
+        final client = Supabase.instance.client;
+        final response = await client.auth.signUp(
           email: email,
           password: password,
         );
+        if (response.session != null) await admitNewMobileSession(client);
         result = RegistrationResult(
           userId: response.user?.id,
           hasSession: response.session != null,
@@ -89,10 +113,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
               : (_) => EmailConfirmationScreen(email: email),
         ),
       );
-    } catch (e) {
+    } on MobileSessionOccupied catch (_) {
+      if (mounted) {
+        setState(() => _errorMessage = MobileSessionOccupied.message);
+      }
+    } catch (_) {
       if (mounted) {
         setState(() {
-          _errorMessage = 'Error al registrar: $e';
+          _errorMessage =
+              'No se pudo completar el registro. Inténtalo de nuevo.';
         });
       }
     } finally {
@@ -181,6 +210,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ),
                 TextField(
                   controller: _nameController,
+                  enabled: !_isLoading,
                   style: const TextStyle(color: Colors.white),
                   textCapitalization: TextCapitalization.words,
                   decoration: InputDecoration(
@@ -201,6 +231,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 const SizedBox(height: 16),
                 TextField(
                   controller: _emailController,
+                  enabled: !_isLoading,
+                  autocorrect: false,
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
                     labelText: 'Correo electrónico',
@@ -221,6 +253,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 TextField(
                   controller: _passwordController,
                   obscureText: true,
+                  enabled: !_isLoading,
+                  autocorrect: false,
+                  enableSuggestions: false,
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
                     labelText: 'Contraseña',

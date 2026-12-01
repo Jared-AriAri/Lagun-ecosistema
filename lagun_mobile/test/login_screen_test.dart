@@ -3,8 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lagun_mobile/auth/login_screen.dart';
+import 'package:lagun_mobile/auth/platform_session.dart';
 import 'package:lagun_mobile/auth/register_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+const loginError =
+    'NO SE PUDO INICIAR SESIÓN. VERIFICA TUS DATOS E INTÉNTALO DE NUEVO.';
 
 void main() {
   Future<void> fillLogin(
@@ -109,12 +113,13 @@ void main() {
     });
 
     testWidgets('WB-63: credenciales rechazadas por Supabase', (tester) async {
+      const detalleServidor = 'Credenciales incorrectas: detalle interno';
       await tester.pumpWidget(
         MaterialApp(
           home: LoginScreen(
             authenticator:
                 ({required String email, required String password}) async {
-                  throw const AuthException('Credenciales incorrectas');
+                  throw const AuthException(detalleServidor);
                 },
           ),
         ),
@@ -124,7 +129,8 @@ void main() {
       await pressLogin(tester);
       await tester.pumpAndSettle();
 
-      expect(find.text('Credenciales incorrectas'), findsOneWidget);
+      expect(find.text(loginError), findsOneWidget);
+      expect(find.textContaining(detalleServidor), findsNothing);
 
       expect(find.byType(LoginScreen), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -148,10 +154,7 @@ void main() {
       await pressLogin(tester);
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('ERROR DE CONEXIÓN O CREDENCIALES INVÁLIDAS.'),
-        findsOneWidget,
-      );
+      expect(find.text(loginError), findsOneWidget);
 
       expect(find.byType(LoginScreen), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -175,10 +178,7 @@ void main() {
       await pressLogin(tester);
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('ERROR DE CONEXIÓN O CREDENCIALES INVÁLIDAS.'),
-        findsOneWidget,
-      );
+      expect(find.text(loginError), findsOneWidget);
 
       expect(find.byType(LoginScreen), findsOneWidget);
     });
@@ -226,10 +226,81 @@ void main() {
       expect(calls, 1);
       expect(find.byType(CircularProgressIndicator), findsNothing);
 
+      expect(find.text(loginError), findsOneWidget);
+    });
+
+    testWidgets('rechaza entradas inválidas antes de contactar a Supabase', (
+      tester,
+    ) async {
+      var calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LoginScreen(
+            authenticator: ({required email, required password}) async {
+              calls++;
+              return false;
+            },
+          ),
+        ),
+      );
+
+      for (final entrada in [
+        (email: '   ', password: 'ClaveSegura123'),
+        (email: 'usuario@lagun.test', password: ''),
+        (email: 'correo-incompleto', password: 'ClaveSegura123'),
+        (email: '${'x' * 254}@lagun.test', password: 'ClaveSegura123'),
+        (email: 'usuario@lagun.test', password: 'x' * 129),
+      ]) {
+        await fillLogin(
+          tester,
+          email: entrada.email,
+          password: entrada.password,
+        );
+        await pressLogin(tester);
+      }
+      expect(calls, 0);
       expect(
-        find.text('ERROR DE CONEXIÓN O CREDENCIALES INVÁLIDAS.'),
+        find.text('REVISA EL FORMATO DEL CORREO Y LA LONGITUD DE LOS CAMPOS.'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('delega la validación de claves antiguas sin alterarlas', (
+      tester,
+    ) async {
+      String? received;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LoginScreen(
+            authenticator: ({required email, required password}) async {
+              received = password;
+              return false;
+            },
+          ),
+        ),
+      );
+      await fillLogin(tester, password: ' abcde ');
+      await pressLogin(tester);
+      expect(received, ' abcde ');
+    });
+
+    testWidgets('muestra el rechazo si ya existe una sesión móvil', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LoginScreen(
+            authenticator: ({required email, required password}) async =>
+                throw const MobileSessionOccupied(),
+          ),
+        ),
+      );
+      await fillLogin(tester);
+      await pressLogin(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text(MobileSessionOccupied.message), findsOneWidget);
+      expect(find.byType(LoginScreen), findsOneWidget);
     });
   });
 }

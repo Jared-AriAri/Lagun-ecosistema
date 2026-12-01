@@ -1,15 +1,28 @@
-import { Component, OnInit, inject, signal, computed } from '@angular/core';
+import { Component, OnInit, inject, signal, computed, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
+import { PublicationSearchService, type PublicationSort } from '../../../services/publication-search.service';
 import { NewsService, NewsArticle } from '../../../services/news.service';
 
 @Component({
   standalone: true,
   imports: [CommonModule, RouterModule],
+  providers: [PublicationSearchService],
   templateUrl: './news-list.page.html'
 })
 export class NewsListPage implements OnInit {
   private newsService = inject(NewsService);
+
+  private search = inject(PublicationSearchService);
+
+  constructor() {
+    effect((onCleanup) => this.search.schedule('news', this.searchQuery(), this.searchGroup(), this.sortOrder(), onCleanup));
+  }
+
+  private searchGroup() {
+    const group = this.selectedCategory();
+    return group === 'TODAS' ? '' : group;
+  }
 
   allNews = signal<NewsArticle[]>([]);
   categoriesList = signal<string[]>([]);
@@ -18,13 +31,23 @@ export class NewsListPage implements OnInit {
 
   searchQuery = signal('');
   selectedCategory = signal('TODAS');
-  sortOrder = signal<'recientes' | 'antiguos'>('recientes');
+  sortOrder = signal<PublicationSort>('recientes');
 
   filteredNews = computed(() => {
     let results = [...this.allNews()];
-    const query = this.searchQuery().trim().toLowerCase();
+    const searchText = this.searchQuery().trim();
+    const query = searchText.toLowerCase();
     const cat = this.selectedCategory();
     const order = this.sortOrder();
+
+    const ids = this.search.results('news', searchText, this.searchGroup(), order);
+    if (ids !== null) {
+      const byId = new Map(results.map((entry) => [entry.id, entry]));
+      return ids.flatMap((id) => {
+        const entry = byId.get(id);
+        return entry ? [entry] : [];
+      });
+    }
 
     if (query) {
       results = results.filter((n) =>
@@ -43,7 +66,7 @@ export class NewsListPage implements OnInit {
     results.sort((a, b) => {
       const dateA = new Date(a.published_at || a.created_at || 0).getTime();
       const dateB = new Date(b.published_at || b.created_at || 0).getTime();
-      return order === 'recientes' ? dateB - dateA : dateA - dateB;
+      return order === 'antiguos' ? dateA - dateB : dateB - dateA;
     });
 
     return results;
@@ -74,7 +97,10 @@ export class NewsListPage implements OnInit {
 
   onSearch(event: Event) {
     const value = (event.target as HTMLInputElement).value ?? '';
+    const wasSearching = this.searchQuery().trim().length > 0;
     this.searchQuery.set(value);
+    if (!value.trim()) this.sortOrder.set('recientes');
+    else if (!wasSearching) this.sortOrder.set('relevancia');
   }
 
   filterByCategory(name: string) {
@@ -82,7 +108,8 @@ export class NewsListPage implements OnInit {
   }
 
   toggleSort() {
-    this.sortOrder.update((o) => (o === 'recientes' ? 'antiguos' : 'recientes'));
+    this.sortOrder.update((order) => order === 'antiguos' ? 'recientes'
+      : order === 'relevancia' ? 'recientes' : 'antiguos');
   }
 
   clearFilters() {

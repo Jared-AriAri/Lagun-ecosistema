@@ -1,11 +1,19 @@
-import { Injectable, NgZone, inject } from '@angular/core';
+import { Injectable, InjectionToken, NgZone, inject } from '@angular/core';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { environment } from '../../environments/environment';
+
+export const WEB_AUTH_STORAGE_KEY = 'lagun-auth-token';
+
+export const LAGUN_BROWSER_PLATFORM = new InjectionToken<'web' | 'tv'>(
+  'LAGUN_BROWSER_PLATFORM',
+  { factory: () => 'web' },
+);
 
 @Injectable({ providedIn: 'root' })
 export class SupabaseService {
   private client: SupabaseClient;
   private ngZone = inject(NgZone);
+  readonly platform = inject(LAGUN_BROWSER_PLATFORM);
 
   constructor() {
     this.client = createClient(
@@ -15,8 +23,10 @@ export class SupabaseService {
         auth: {
           persistSession: true,
           autoRefreshToken: true,
-          detectSessionInUrl: true,
-          storageKey: 'lagun-auth-token',
+          detectSessionInUrl: (url) =>
+            (url.pathname === '/tv' || url.pathname.startsWith('/tv/')) ===
+            (this.platform === 'tv'),
+          storageKey: this.platform === 'tv' ? 'lagun-tv-auth-token' : WEB_AUTH_STORAGE_KEY,
           lock: async (name, acquireTimeout, fn) => await fn()
         },
         realtime: {

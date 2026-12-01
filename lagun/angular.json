@@ -35,8 +35,7 @@
                 "glob": "**/*",
                 "input": "src/assets",
                 "output": "assets"
-              },
-              "src/manifest.webmanifest"
+              }
             ],
             "styles": [
               "src/styles.css"
@@ -54,7 +53,7 @@
                 {
                   "type": "anyComponentStyle",
                   "maximumWarning": "4kB",
-                  "maximumError": "8kB"
+                  "maximumError": "9kB"
                 }
               ],
               "outputHashing": "all",

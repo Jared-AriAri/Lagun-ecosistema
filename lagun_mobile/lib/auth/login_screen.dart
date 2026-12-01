@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../widgets/home_screen.dart';
+import 'credential_rules.dart';
+import 'platform_session.dart';
 import 'register_screen.dart';
 
 typedef LoginAuthenticator =
@@ -9,11 +11,13 @@ typedef LoginAuthenticator =
 class LoginScreen extends StatefulWidget {
   final LoginAuthenticator? authenticator;
   final WidgetBuilder? authenticatedHomeBuilder;
+  final String? initialError;
 
   const LoginScreen({
     super.key,
     this.authenticator,
     this.authenticatedHomeBuilder,
+    this.initialError,
   });
 
   @override
@@ -21,21 +25,32 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  static const _loginError =
+      'NO SE PUDO INICIAR SESIÓN. VERIFICA TUS DATOS E INTÉNTALO DE NUEVO.';
+
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
 
   bool _isLoading = false;
-  String? _errorMessage;
+  late String? _errorMessage = widget.initialError;
 
   Future<void> _login() async {
-    if (_emailController.text.trim().isEmpty ||
-        _passwordController.text.isEmpty) {
-      setState(() {
-        _errorMessage = 'INGRESA TU CORREO Y CONTRASEÑA.';
-      });
+    if (_isLoading) return;
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    if (email.isEmpty || password.isEmpty) {
+      setState(() => _errorMessage = 'INGRESA TU CORREO Y CONTRASEÑA.');
+      return;
+    }
+    if (!isValidEmail(email) || password.length > maxPasswordLength) {
+      setState(
+        () => _errorMessage =
+            'REVISA EL FORMATO DEL CORREO Y LA LONGITUD DE LOS CAMPOS.',
+      );
       return;
     }
 
+    FocusScope.of(context).unfocus();
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -45,15 +60,17 @@ class _LoginScreenState extends State<LoginScreen> {
       final bool authenticated;
       if (widget.authenticator != null) {
         authenticated = await widget.authenticator!(
-          email: _emailController.text.trim(),
-          password: _passwordController.text,
+          email: email,
+          password: password,
         );
       } else {
-        final response = await Supabase.instance.client.auth.signInWithPassword(
-          email: _emailController.text.trim(),
-          password: _passwordController.text,
+        final client = Supabase.instance.client;
+        final response = await client.auth.signInWithPassword(
+          email: email,
+          password: password,
         );
         authenticated = response.user != null && response.session != null;
+        if (authenticated) await admitNewMobileSession(client);
       }
 
       if (!authenticated) {
@@ -65,17 +82,13 @@ class _LoginScreenState extends State<LoginScreen> {
           builder: widget.authenticatedHomeBuilder ?? (_) => const HomeScreen(),
         ),
       );
-    } on AuthException catch (e) {
+    } on MobileSessionOccupied catch (_) {
       if (mounted) {
-        setState(() {
-          _errorMessage = e.message;
-        });
+        setState(() => _errorMessage = MobileSessionOccupied.message);
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
-        setState(() {
-          _errorMessage = 'ERROR DE CONEXIÓN O CREDENCIALES INVÁLIDAS.';
-        });
+        setState(() => _errorMessage = _loginError);
       }
     } finally {
       if (mounted) {
@@ -164,6 +177,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 TextField(
                   controller: _emailController,
+                  enabled: !_isLoading,
+                  autocorrect: false,
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
                   style: const TextStyle(color: Colors.white),
@@ -185,7 +200,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 16),
                 TextField(
                   controller: _passwordController,
+                  enabled: !_isLoading,
                   obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => _isLoading ? null : _login(),
                   style: const TextStyle(color: Colors.white),

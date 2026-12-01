@@ -1,13 +1,18 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 import type {
-  AuthChangeEvent,
   Session,
   User,
 } from '@supabase/supabase-js';
-import { SupabaseService } from '../../services/supabase.service';
+import { SupabaseService, WEB_AUTH_STORAGE_KEY } from '../../services/supabase.service';
 
-export type AppRole = 'reader' | 'writer' | 'admin';
+export type AppRole = 'reader' | 'writer' | 'admin' | 'superadmin';
+
+const OFFLINE_EDITOR = 'lagun-offline-editor';
+const OFFLINE_PROFILE = 'lagun-offline-profile';
+export type EditorIdentity = { id: string; isAdmin: boolean };
+
+export class PlatformSessionOccupied extends Error {}
 
 export type Profile = {
   id: string;
@@ -24,38 +29,158 @@ export class AuthService {
   private role$ = new BehaviorSubject<AppRole>('reader');
   private profile$ = new BehaviorSubject<Profile | null>(null);
   private ready$ = new BehaviorSubject<boolean>(false);
-  private initialized = false;
+  private initialization?: Promise<void>;
+  private signingIn = false;
 
   constructor(private supa: SupabaseService) { }
 
-  async init() {
-    if (this.initialized) return;
-    this.initialized = true;
+  init(): Promise<void> {
+    return this.initialization ??= this.initializeSession();
+  }
+
+  private async initializeSession(): Promise<void> {
     this.ready$.next(false);
+    const client = this.supa.supabase;
 
-    const { data, error } = await this.supa.supabase.auth.getSession();
-
-    if (error) {
-      this.session$.next(null);
-      this.role$.next('reader');
-      this.profile$.next(null);
+    try {
+      await this.restoreSession();
+    } finally {
       this.ready$.next(true);
-      return;
     }
 
-    const session = data.session;
+    client.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        this.clearOfflineIdentity();
+        this.clearSession();
+      } else if (event === 'TOKEN_REFRESHED' &&
+                 session && this.session$.value?.user.id === session.user.id) {
+        this.session$.next(session);
+      } else if (event === 'SIGNED_IN' && !this.signingIn &&
+                 session?.access_token !== this.session$.value?.access_token) {
+        // Run the RPC outside the Supabase auth callback.
+        setTimeout(() => {
+          if (!this.signingIn) void this.restoreSession();
+        }, 0);
+      }
+    });
+  }
+
+  private clearSession(): void {
+    this.session$.next(null);
+    this.role$.next('reader');
+    this.profile$.next(null);
+  }
+
+  private async restoreSession(): Promise<void> {
+    if (this.supa.platform === 'web' && navigator.onLine === false) return;
+
+    try {
+      const { data, error } = await this.supa.supabase.auth.getSession();
+      if (error || !data.session) {
+        if (!data.session && !error) this.clearOfflineIdentity();
+        this.clearSession();
+        return;
+      }
+      await this.acceptSession(data.session, false);
+    } catch {
+      // Keep the cached Auth session for a later attempt on network failure.
+      this.clearSession();
+    }
+  }
+
+  private async acceptSession(session: Session, newAttempt: boolean): Promise<void> {
+    const client = this.supa.supabase;
+    try {
+      const { data, error } = await client.rpc('lagun_claim_platform_session', {
+        p_platform: this.supa.platform,
+      });
+      // Clients and the migration can be deployed independently.
+      if (error && error.code !== 'PGRST202') throw error;
+      if (!error && data !== true) {
+        const label = this.supa.platform === 'tv' ? 'en Smart TV' : 'web';
+        throw new PlatformSessionOccupied(
+          `Ya hay una sesión ${label} activa. Ciérrala en el otro dispositivo e inténtalo de nuevo.`,
+        );
+      }
+    } catch (error) {
+      if (newAttempt || error instanceof PlatformSessionOccupied) {
+        const { data } = await client.auth.getSession();
+        if (data.session?.access_token === session.access_token) {
+          await client.auth.signOut({ scope: 'local' });
+        }
+      }
+      if (error instanceof PlatformSessionOccupied) {
+        this.clearOfflineIdentity();
+        throw error;
+      }
+      throw new Error('No se pudo verificar la sesión. Inténtalo de nuevo.');
+    }
+
+    const { data } = await client.auth.getSession();
+    if (data.session?.access_token !== session.access_token) {
+      throw new Error('La sesión cambió. Inténtalo de nuevo.');
+    }
     this.session$.next(session);
     await this.refreshFromSession(session);
+  }
 
-    this.supa.supabase.auth.onAuthStateChange(
-      async (_event: AuthChangeEvent, newSession: Session | null) => {
-        this.session$.next(newSession);
-        await this.refreshFromSession(newSession);
-        this.ready$.next(true);
+  private async authenticate<T>(action: () => Promise<T>): Promise<T> {
+    if (this.signingIn) throw new Error('Ya hay un inicio de sesión en curso.');
+    this.signingIn = true;
+    try {
+      const { data } = await this.supa.supabase.auth.getSession();
+      if (data.session) {
+        await this.acceptSession(data.session, false);
+        throw new Error('Ya tienes una sesión en este navegador. Ciérrala para cambiar de cuenta.');
       }
-    );
+      return await action();
+    } finally {
+      this.signingIn = false;
+    }
+  }
 
-    this.ready$.next(true);
+  editorIdentity(): EditorIdentity | null {
+    const profile = this.profileSnapshot();
+    if (profile && ['writer', 'admin', 'superadmin'].includes(profile.role) && profile.is_active !== false) {
+      return { id: profile.id, isAdmin: profile.role === 'admin' || profile.role === 'superadmin' };
+    }
+    if (this.supa.platform !== 'web' || navigator.onLine !== false) return null;
+
+    // Local access to the editor does not authorize synchronization.
+    return this.readOfflineIdentity<EditorIdentity>(OFFLINE_EDITOR);
+  }
+
+  offlineProfileSnapshot(): Pick<Profile, 'id' | 'full_name'> | null {
+    return this.readOfflineIdentity<Pick<Profile, 'id' | 'full_name'>>(OFFLINE_PROFILE);
+  }
+
+  private readOfflineIdentity<T extends { id: string }>(key: string): T | null {
+    if (this.supa.platform !== 'web' || navigator.onLine !== false) return null;
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) ?? 'null') as T | null;
+      const session = JSON.parse(localStorage.getItem(WEB_AUTH_STORAGE_KEY) ?? 'null');
+      return saved && session?.user?.id === saved.id ? saved : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async sessionForSync(): Promise<Session | null> {
+    await this.init();
+    const { data, error } = await this.supa.supabase.auth.getSession();
+    if (error || !data.session) return null;
+    if (this.session$.value?.access_token !== data.session.access_token) {
+      await this.acceptSession(data.session, false);
+    }
+    return this.session$.value;
+  }
+
+  private clearOfflineIdentity(): void {
+    if (this.supa.platform !== 'web') return;
+    try {
+      localStorage.removeItem(OFFLINE_EDITOR);
+      localStorage.removeItem(OFFLINE_PROFILE);
+    } catch {}
   }
 
   sessionSnapshot(): Session | null {
@@ -67,9 +192,8 @@ export class AuthService {
   }
 
   async isLoggedIn(): Promise<boolean> {
-    const { data, error } = await this.supa.supabase.auth.getSession();
-    if (error) return false;
-    return !!data.session?.user?.id;
+    await this.init();
+    return this.isLoggedInSnapshot();
   }
 
   roleSnapshot(): AppRole {
@@ -101,48 +225,38 @@ export class AuthService {
   }
 
   async currentUser(): Promise<User | null> {
+    if (!await this.isLoggedIn()) return null;
     const { data, error } = await this.supa.supabase.auth.getUser();
     if (error) return null;
     return data.user;
   }
 
   async signIn(email: string, password: string) {
-    const { data, error } = await this.supa.supabase.auth.signInWithPassword({
-      email,
-      password,
+    return this.authenticate(async () => {
+      const client = this.supa.supabase;
+      const { data, error } = await client.auth.signInWithPassword({ email, password });
+      if (error) throw new Error(this.mapAuthError(error.message));
+      if (!data.session || !data.user) {
+        await client.auth.signOut({ scope: 'local' });
+        throw new Error('No se pudo validar la sesión.');
+      }
+      if (!data.user.email_confirmed_at) {
+        await client.auth.signOut({ scope: 'local' });
+        throw new Error('Debes confirmar tu correo antes de iniciar sesión.');
+      }
+      await this.acceptSession(data.session, true);
+      return data;
     });
-
-    if (error) {
-      throw new Error(this.mapAuthError(error.message));
-    }
-
-    const { data: userData, error: userError } =
-      await this.supa.supabase.auth.getUser();
-
-    if (userError || !userData.user) {
-      throw new Error('No se pudo validar la sesión.');
-    }
-
-    if (!userData.user.email_confirmed_at) {
-      await this.supa.supabase.auth.signOut();
-      throw new Error('Debes confirmar tu correo antes de iniciar sesión.');
-    }
-
-    this.session$.next(data.session ?? null);
-    await this.refreshFromSession(data.session ?? null);
-    return data;
   }
 
   async signInWithPasskey() {
-    const { data, error } = await (this.supa.supabase.auth as any).signInWithPasskey();
-
-    if (error) {
-      throw new Error(this.mapAuthError(error.message));
-    }
-
-    this.session$.next(data.session ?? null);
-    await this.refreshFromSession(data.session ?? null);
-    return data;
+    return this.authenticate(async () => {
+      const { data, error } = await (this.supa.supabase.auth as any).signInWithPasskey();
+      if (error) throw new Error(this.mapAuthError(error.message));
+      if (!data.session) throw new Error('No se pudo validar la sesión.');
+      await this.acceptSession(data.session, true);
+      return data;
+    });
   }
 
   async notifyLogin(email: string) {
@@ -156,33 +270,32 @@ export class AuthService {
   }
 
   async signUp(email: string, password: string, fullName: string) {
-    const { data, error } = await this.supa.supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        emailRedirectTo: 'https://lagun.vercel.app/login',
-        data: {
-          full_name: fullName,
+    return this.authenticate(async () => {
+      const { data, error } = await this.supa.supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          emailRedirectTo: this.supa.platform === 'tv'
+            ? 'https://lagun.vercel.app/tv/login'
+            : 'https://lagun.vercel.app/login',
+          data: { full_name: fullName },
         },
-      },
+      });
+      if (error) throw new Error(this.mapAuthError(error.message));
+      if (data.session) await this.acceptSession(data.session, true);
+      return data;
     });
-
-    if (error) {
-      throw new Error(this.mapAuthError(error.message));
-    }
-
-    return data;
   }
 
-  async signOut() {
+  async signOut(): Promise<boolean> {
     try {
-      await this.supa.supabase.auth.signOut();
-    } catch (e) {
-      console.warn('Logout failed on server', e);
-    } finally {
-      this.session$.next(null);
-      this.role$.next('reader');
-      this.profile$.next(null);
+      const { error } = await this.supa.supabase.auth.signOut({ scope: 'local' });
+      if (error) return false;
+      this.clearOfflineIdentity();
+      this.clearSession();
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -216,6 +329,7 @@ export class AuthService {
       .eq('id', uid)
       .maybeSingle();
 
+    if (this.session$.value?.user.id !== uid) return null;
     if (error || !data) {
       this.role$.next('reader');
       this.profile$.next(null);
@@ -224,7 +338,22 @@ export class AuthService {
 
     const profile = (data as unknown) as Profile;
 
-    // Aquí está el truco: emitimos los nuevos valores a los BehaviorSubjects
+    if (this.supa.platform === 'web') {
+      this.clearOfflineIdentity();
+      try {
+        localStorage.setItem(OFFLINE_PROFILE, JSON.stringify({
+          id: profile.id,
+          full_name: profile.full_name ?? null,
+        }));
+        if (profile.is_active !== false && ['writer', 'admin', 'superadmin'].includes(profile.role)) {
+          localStorage.setItem(OFFLINE_EDITOR, JSON.stringify({
+            id: profile.id,
+            isAdmin: profile.role === 'admin' || profile.role === 'superadmin',
+          }));
+        }
+      } catch {}
+    }
+
     this.profile$.next(profile);
     this.role$.next(profile.role ?? 'reader');
 

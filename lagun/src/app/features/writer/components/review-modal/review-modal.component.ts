@@ -1,7 +1,7 @@
-import { Component, EventEmitter, Input, Output, OnInit, inject, ChangeDetectorRef } from '@angular/core';
+import { Component, EventEmitter, Input, Output, OnInit, OnDestroy, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { SupabaseService } from '../../../../services/supabase.service';
+import { ReviewService } from '../../../../services/review.service';
 
 @Component({
     selector: 'app-review-modal',
@@ -9,15 +9,19 @@ import { SupabaseService } from '../../../../services/supabase.service';
     imports: [CommonModule, FormsModule],
     templateUrl: './review-modal.component.html'
 })
-export class ReviewModalComponent implements OnInit {
+export class ReviewModalComponent implements OnInit, OnDestroy {
     @Input() item: any = null;
     @Output() close = new EventEmitter<void>();
     @Output() save = new EventEmitter<any>();
 
-    private supa = inject(SupabaseService);
+    private content = inject(ReviewService);
     private cd = inject(ChangeDetectorRef);
 
-    uploading = false;
+    @Input() saving = false;
+    @Input() saveMessage = '';
+    cover: File | null = null;
+    coverPreview = '';
+    coverError = '';
     genres: any[] = [];
 
     formData: any = {
@@ -33,22 +37,11 @@ export class ReviewModalComponent implements OnInit {
     };
 
     async ngOnInit() {
-        await this.loadGenres();
         if (this.item) {
             this.formData = { ...this.item };
         }
-    }
-
-    async loadGenres() {
-        const { data } = await this.supa.supabase
-            .from('game_genres')
-            .select('*')
-            .order('name', { ascending: true });
-
-        if (data) {
-            this.genres = data;
-            this.cd.detectChanges();
-        }
+        this.genres = await this.content.getGenres().catch(() => []);
+        this.cd.markForCheck();
     }
 
     closeModal(event?: Event) {
@@ -59,32 +52,33 @@ export class ReviewModalComponent implements OnInit {
         this.close.emit();
     }
 
-    async uploadImage(event: any) {
-        const file = event.target.files?.[0] || event.dataTransfer?.files?.[0];
+    selectImage(event: Event) {
+        const file = (event.target as HTMLInputElement).files?.[0];
         if (!file) return;
-
-        this.uploading = true;
-        this.cd.detectChanges();
-
-        const fileName = `${Date.now()}-${file.name}`;
-        const filePath = `reviews/${fileName}`;
-
-        try {
-            const { error: uploadError } = await this.supa.supabase.storage
-                .from('media')
-                .upload(filePath, file);
-
-            if (!uploadError) {
-                const { data } = this.supa.supabase.storage.from('media').getPublicUrl(filePath);
-                this.formData.cover_image_url = data.publicUrl;
-            }
-        } finally {
-            this.uploading = false;
-            this.cd.detectChanges();
+        this.coverError = '';
+        if (!file.type.startsWith('image/') || file.size > 10 * 1024 * 1024) {
+            this.coverError = 'Selecciona una imagen de hasta 10 MB.';
+            return;
         }
+
+        this.resetPreview();
+        this.cover = file;
+        this.coverPreview = URL.createObjectURL(file);
+    }
+
+    private resetPreview() {
+        if (this.coverPreview) URL.revokeObjectURL(this.coverPreview);
+        this.coverPreview = '';
+        this.cover = null;
+    }
+
+    ngOnDestroy() {
+        this.resetPreview();
     }
 
     async removeImage() {
+        this.resetPreview();
+        this.coverError = '';
         this.formData.cover_image_url = '';
         this.cd.detectChanges();
     }
@@ -101,6 +95,6 @@ export class ReviewModalComponent implements OnInit {
 
     onSubmit() {
         if (!this.formData.slug) this.generateSlug();
-        this.save.emit(this.formData);
+        this.save.emit({ ...this.formData, cover: this.cover });
     }
 }

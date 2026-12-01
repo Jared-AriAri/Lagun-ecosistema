@@ -119,9 +119,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.textContaining('Registro rechazado de prueba'),
+        find.text('No se pudo completar el registro. Inténtalo de nuevo.'),
         findsOneWidget,
       );
+      expect(find.textContaining('Registro rechazado de prueba'), findsNothing);
 
       expect(profileCalls, 0);
       expect(find.byType(RegisterScreen), findsOneWidget);
@@ -156,7 +157,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.textContaining('El registro no devolvió un usuario.'),
+        find.text('No se pudo completar el registro. Inténtalo de nuevo.'),
         findsOneWidget,
       );
 
@@ -221,7 +222,7 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsNothing);
 
       expect(
-        find.textContaining('El registro no devolvió un usuario.'),
+        find.text('No se pudo completar el registro. Inténtalo de nuevo.'),
         findsOneWidget,
       );
     });
@@ -265,10 +266,60 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(receivedEmail, 'maria@lagun.test');
-      expect(receivedPassword, 'Clave123456');
+      expect(receivedPassword, '  Clave123456  ');
       expect(receivedUserId, 'usuario-72');
       expect(receivedFullName, 'María González');
 
+      expect(find.byType(EmailConfirmationScreen), findsOneWidget);
+    });
+
+    testWidgets('valida las cuentas nuevas antes de enviar el registro', (
+      tester,
+    ) async {
+      var calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RegisterScreen(
+            registerAccount: ({required email, required password}) async {
+              calls++;
+              return const RegistrationResult(
+                userId: 'prueba',
+                hasSession: false,
+              );
+            },
+            saveProfile: ({required userId, required fullName}) async {},
+          ),
+        ),
+      );
+
+      await fillRegister(tester, name: '   ');
+      await pressRegister(tester);
+      expect(
+        find.text('Ingresa tu nombre, correo y contraseña.'),
+        findsOneWidget,
+      );
+
+      await fillRegister(tester, email: 'correo-incompleto');
+      await pressRegister(tester);
+      expect(
+        find.text('Revisa el formato y la longitud del correo.'),
+        findsOneWidget,
+      );
+
+      for (final password in ['1234567', 'x' * 129]) {
+        await fillRegister(tester, password: password);
+        await pressRegister(tester);
+        expect(
+          find.text('La contraseña debe tener entre 8 y 128 caracteres.'),
+          findsOneWidget,
+        );
+      }
+      expect(calls, 0);
+
+      await fillRegister(tester, password: 'Clave123');
+      await pressRegister(tester);
+      await tester.pumpAndSettle();
+      expect(calls, 1);
       expect(find.byType(EmailConfirmationScreen), findsOneWidget);
     });
   });

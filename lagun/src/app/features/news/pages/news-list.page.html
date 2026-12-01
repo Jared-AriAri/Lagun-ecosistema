@@ -37,7 +37,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="m21 21-4.35-4.35m1.85-5.15a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z" />
                             </svg>
-                            <input type="text" [value]="searchQuery()" (input)="onSearch($event)"
+                            <input type="text" [value]="searchQuery()" (input)="onSearch($event)" maxlength="120"
                                 placeholder="Buscar noticias, títulos o reportes"
                                 class="w-full bg-transparent text-white placeholder:text-white/25 outline-none text-sm md:text-base" />
                         </div>
@@ -60,6 +60,13 @@
                     <div class="space-y-3">
                         <p class="text-[10px] uppercase tracking-[0.35em] text-white/25 font-black">Orden</p>
                         <div class="flex flex-wrap xl:flex-col gap-2">
+                            @if (searchQuery().trim()) {
+                            <button type="button" (click)="sortOrder.set('relevancia')"
+                                [attr.aria-pressed]="sortOrder() === 'relevancia'"
+                                class="px-5 py-3 rounded-2xl border border-white/10 uppercase text-xs font-bold hover:text-cyan-200 aria-pressed:text-cyan-300">
+                                Relevancia
+                            </button>
+                            }
                             <button type="button" (click)="toggleSort()"
                                 class="px-4 py-3 rounded-2xl bg-violet-500/15 text-violet-300 border border-violet-400/20 text-[10px] font-black uppercase tracking-[0.2em] inline-flex items-center justify-center gap-3">
                                 <svg class="w-4 h-4 transition-transform duration-500"
@@ -68,7 +75,7 @@
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                         d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12" />
                                 </svg>
-                                {{ sortOrder() === 'recientes' ? 'Recientes' : 'Antiguos' }}
+                                {{ sortOrder() === 'antiguos' ? 'Antiguos' : 'Recientes' }}
                             </button>
 
                             <button type="button"

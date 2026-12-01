@@ -1,7 +1,7 @@
 import { Component, HostListener, inject, ChangeDetectorRef, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule, NavigationEnd } from '@angular/router';
-import { combineLatest, map, startWith, shareReplay, filter, Subscription } from 'rxjs';
+import { combineLatest, fromEvent, merge, map, startWith, shareReplay, filter, Subscription } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
 
 @Component({
@@ -23,6 +23,7 @@ export class NavbarComponent implements OnInit, OnDestroy {
   private readonly initialVm = {
     ready: true,
     loggedIn: false,
+    offlineProfile: null,
     profile: null,
     initial: 'U',
     canSeeWriterPanel: false,
@@ -33,14 +34,17 @@ export class NavbarComponent implements OnInit, OnDestroy {
     ready: this.auth.readyChanges().pipe(startWith(true)),
     loggedIn: this.auth.sessionChanges().pipe(map(s => !!s?.user?.id), startWith(false)),
     profile: this.auth.profileChanges().pipe(startWith(null)),
+    connectivity: merge(fromEvent(window, 'online'), fromEvent(window, 'offline')).pipe(startWith(null)),
   }).pipe(
     map(({ loggedIn, profile }) => {
       const role = profile?.role ?? 'reader';
+      const offlineProfile = this.auth.offlineProfileSnapshot();
       return {
         ready: true,
         loggedIn,
+        offlineProfile,
         profile,
-        initial: (profile?.full_name?.trim()?.[0] || 'U').toUpperCase(),
+        initial: ((profile?.full_name ?? offlineProfile?.full_name)?.trim()?.[0] || 'U').toUpperCase(),
         canSeeWriterPanel: loggedIn && (role === 'writer' || role === 'admin'),
         canSeeAdminPanel: loggedIn && role === 'admin'
       };
@@ -55,8 +59,6 @@ export class NavbarComponent implements OnInit, OnDestroy {
   ];
 
   ngOnInit() {
-    this.auth.refreshRole();
-
     this.routerSub = this.router.events.pipe(
       filter(event => event instanceof NavigationEnd)
     ).subscribe(() => {
@@ -120,7 +122,7 @@ export class NavbarComponent implements OnInit, OnDestroy {
   }
 
   async logout() {
-    await this.auth.signOut();
+    if (!await this.auth.signOut()) return;
     this.isMobileOpen = false;
     this.profileMenuOpen = false;
     this.router.navigate(['/']);

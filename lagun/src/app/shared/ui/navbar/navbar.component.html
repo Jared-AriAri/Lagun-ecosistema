@@ -31,7 +31,7 @@
         </div>
 
         <div class="hidden md:flex items-center gap-3">
-          <ng-container *ngIf="!vm.loggedIn; else loggedDesktop">
+          <ng-container *ngIf="!vm.loggedIn && !vm.offlineProfile; else loggedDesktop">
             <button (click)="goLogin()"
               class="px-5 py-2.5 rounded-full text-sm font-semibold text-white border border-cyan-400/20 bg-white/[0.03] shadow-[0_0_18px_rgba(0,229,255,0.08)] hover:border-cyan-300/40 hover:bg-cyan-400/10 transition">
               Iniciar sesión
@@ -40,7 +40,7 @@
 
           <ng-template #loggedDesktop>
             <div class="relative">
-              <button type="button" (click)="toggleProfileMenu($event)"
+              <button type="button" aria-label="Menú de cuenta" (click)="toggleProfileMenu($event)"
                 class="relative w-11 h-11 rounded-full overflow-hidden border border-white/15 bg-white/5 grid place-items-center shadow-[0_0_18px_rgba(0,229,255,0.22)] hover:scale-105 transition">
                 <div class="absolute inset-0 rounded-full bg-gradient-to-r from-cyan-400/35 to-fuchsia-500/35 blur-md">
                 </div>
@@ -82,7 +82,7 @@
                     </svg>
                     Administración
                   </button>
-                  <div class="pt-2 mt-1.5 border-t border-white/10">
+                  <div *ngIf="vm.loggedIn" class="pt-2 mt-1.5 border-t border-white/10">
                     <button type="button" (click)="logout()"
                       class="w-full text-left px-4 py-3.5 rounded-xl text-sm font-bold uppercase tracking-widest text-fuchsia-300 bg-fuchsia-500/10 hover:bg-fuchsia-500/15 transition flex items-center gap-4 group">
                       <svg class="w-5 h-5 group-hover:scale-110 transition-transform" fill="none" viewBox="0 0 24 24"
@@ -101,7 +101,7 @@
 
         <button type="button" (click)="toggleMobile($event)"
           class="md:hidden inline-flex items-center justify-center rounded-xl p-2 text-white/80 border border-cyan-400/15 bg-white/5 shadow-lg">
-          <div *ngIf="vm.loggedIn; else notLoggedHamburger"
+          <div *ngIf="vm.loggedIn || vm.offlineProfile; else notLoggedHamburger"
             class="relative w-9 h-9 rounded-full overflow-hidden grid place-items-center">
             <img *ngIf="vm.profile?.avatar_url" [src]="vm.profile?.avatar_url"
               class="relative w-full h-full object-cover" />
@@ -120,7 +120,7 @@
             class="block px-4 py-3 rounded-xl text-sm font-bold uppercase tracking-[0.2em] text-white/75 hover:bg-white/5 transition">{{
             l.label }}</a>
           <div class="pt-3 border-t border-white/10 space-y-2">
-            <ng-container *ngIf="!vm.loggedIn; else loggedMobile">
+            <ng-container *ngIf="!vm.loggedIn && !vm.offlineProfile; else loggedMobile">
               <button (click)="goLogin()"
                 class="w-full text-center px-4 py-3 rounded-xl text-sm font-bold uppercase tracking-widest border border-cyan-400/20 text-white bg-white/[0.03]">Iniciar
                 sesión</button>
@@ -133,7 +133,7 @@
                 class="w-full text-left px-4 py-3 rounded-xl text-sm font-bold uppercase tracking-widest text-white/85 hover:bg-white/5 transition">Escritor</button>
               <button *ngIf="vm.canSeeAdminPanel" (click)="navigate('/admin')"
                 class="w-full text-left px-4 py-3 rounded-xl text-sm font-bold uppercase tracking-widest text-white/85 hover:bg-white/5 transition">Admin</button>
-              <button (click)="logout()"
+              <button *ngIf="vm.loggedIn" (click)="logout()"
                 class="w-full text-left px-4 py-3 rounded-xl text-sm font-bold uppercase tracking-widest text-fuchsia-300 bg-fuchsia-500/10 transition">Salir</button>
             </ng-template>
           </div>

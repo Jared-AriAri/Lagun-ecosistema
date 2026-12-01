@@ -33,7 +33,7 @@ export class ReviewDetailPage implements OnInit {
         } catch (error: any) {
             console.error('Error al obtener la reseña:', JSON.stringify(error, null, 2), error);
             this.article.set(null);
-            this.errorMessage.set(error?.message || 'No se pudo cargar la reseña.');
+            this.errorMessage.set('No se pudo cargar la reseña.');
         } finally {
             this.loading.set(false);
         }

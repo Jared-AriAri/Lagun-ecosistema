@@ -1,13 +1,21 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../auth/platform_session.dart';
 import '../models/tv_models.dart';
+import '../services/consulta_web_service.dart';
+import '../services/directorio_usuarios.dart';
+import '../services/news_draft_service.dart';
+import 'consulta_web_screen.dart';
+import 'directorio_screen.dart';
 import 'telemetry_bar.dart';
 import 'news_list.dart';
+import 'news_draft_screen.dart';
 import 'profile_tab.dart';
 import 'incident_report_screen.dart';
 import '../auth/login_screen.dart';
@@ -582,13 +590,81 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _logout() async {
     try {
-      await _client.auth.signOut();
-    } catch (_) {}
+      await closeMobileSession(_client);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No se pudo cerrar la sesión. Comprueba tu conexión e inténtalo de nuevo.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
     if (mounted) {
       Navigator.of(
         context,
       ).pushReplacement(MaterialPageRoute(builder: (_) => const LoginScreen()));
     }
+  }
+
+  Future<void> _openConsultaWeb() async {
+    final env = dotenv.isInitialized ? dotenv.env : const <String, String>{};
+    final service = ConsultaWebService(
+      supabaseUrl: env['SUPABASE_URL'] ?? '',
+      apiKey: env['SUPABASE_ANON_KEY'] ?? '',
+    );
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => ConsultaWebScreen(
+            consult: service.consult,
+            initialQuery: _searchController.text,
+          ),
+        ),
+      );
+    } finally {
+      service.close();
+    }
+  }
+
+  Future<void> _openNewsDraft() async {
+    final client = _client;
+    final userId = client.auth.currentUser?.id;
+    if (userId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Inicia sesión para crear una noticia.')),
+      );
+      return;
+    }
+
+    final draft = NewsDraftService(client, userId);
+    final saved = await Navigator.of(context).push<NewsPublicationStatus>(
+      MaterialPageRoute(
+        builder: (_) => NewsDraftScreen(
+          loadCategories: draft.loadCategories,
+          saveArticle: draft.save,
+        ),
+      ),
+    );
+    if (!mounted || saved == null) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(saved.confirmation)));
+  }
+
+  void _openDirectorio() {
+    if (!NewsDraftService.canWrite(_userRole)) return;
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            DirectorioScreen(directorio: DirectorioUsuarios(userId)),
+      ),
+    );
   }
 
   @override
@@ -610,6 +686,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final canWrite = NewsDraftService.canWrite(_userRole);
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
     return Scaffold(
       backgroundColor: const Color(0xFF0A0712),
       body: SafeArea(
@@ -700,6 +779,17 @@ class _HomeScreenState extends State<HomeScreen> {
                         errorMessage: _profileErrorMessage,
                         onSave: _saveProfile,
                         onLogout: _logout,
+                        onOpenDirectorio: canWrite && isAndroid
+                            ? _openDirectorio
+                            : null,
+                        onCreateNews:
+                            canWrite &&
+                                (isAndroid ||
+                                    (!kIsWeb &&
+                                        defaultTargetPlatform ==
+                                            TargetPlatform.iOS))
+                            ? _openNewsDraft
+                            : null,
                         onAvatarChanged: (newUrl) {
                           setState(() {
                             _userAvatarUrl = newUrl;
@@ -712,6 +802,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         key: ValueKey(_currentIndex),
                         items: _filteredItems,
                         searchController: _searchController,
+                        onOpenArchive: _currentIndex == 0
+                            ? _openConsultaWeb
+                            : null,
                         onSearchChanged: (query) =>
                             setState(() => _applyFilter(query)),
                       ),

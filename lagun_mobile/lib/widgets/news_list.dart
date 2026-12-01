@@ -6,12 +6,14 @@ class NewsListSection extends StatelessWidget {
   final List<TvItem> items;
   final TextEditingController searchController;
   final ValueChanged<String> onSearchChanged;
+  final VoidCallback? onOpenArchive;
 
   const NewsListSection({
     super.key,
     required this.items,
     required this.searchController,
     required this.onSearchChanged,
+    this.onOpenArchive,
   });
 
   @override
@@ -36,6 +38,15 @@ class NewsListSection extends StatelessWidget {
                     color: Colors.grey,
                     size: 20,
                   ),
+                  suffixIcon: onOpenArchive == null
+                      ? null
+                      : TextButton(
+                          onPressed: onOpenArchive,
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.cyanAccent,
+                          ),
+                          child: const Text('Archivo'),
+                        ),
                   filled: true,
                   fillColor: const Color(0xFF141024),
                   contentPadding: const EdgeInsets.symmetric(

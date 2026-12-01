@@ -12,7 +12,9 @@
           "/index.html",
           "/manifest.webmanifest",
           "/*.css",
-          "/*.js"
+          "/*.js",
+          "/icons/lagun-*.png",
+          "/assets/brand/*.png"
         ]
       }
     },
@@ -22,9 +24,32 @@
       "updateMode": "prefetch",
       "resources": {
         "files": [
-          "/**/*.(svg|cur|jpg|jpeg|png|apng|webp|avif|gif|otf|ttf|woff|woff2)"
+          "/**/*.(svg|cur|jpg|jpeg|png|apng|webp|avif|gif|otf|ttf|woff|woff2)",
+          "!/icons/lagun-*.png",
+          "!/assets/brand/*.png"
         ]
       }
     }
+  ],
+  "dataGroups": [
+    {
+      "name": "public-media",
+      "urls": [
+        "https://phfcxfegzwjzwzqacjgy.supabase.co/storage/v1/object/public/**"
+      ],
+      "cacheConfig": {
+        "strategy": "performance",
+        "maxSize": 120,
+        "maxAge": "7d",
+        "cacheOpaqueResponses": true
+      }
+    }
+  ],
+  "navigationUrls": [
+    "/**",
+    "!/**/*.*",
+    "!/**/*__*",
+    "!/**/*__*/**",
+    "!/api/**"
   ]
 }

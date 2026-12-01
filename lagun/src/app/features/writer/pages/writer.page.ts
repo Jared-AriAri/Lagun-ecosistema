@@ -1,8 +1,13 @@
-import { Component, OnInit, OnDestroy, inject, ChangeDetectorRef, NgZone } from '@angular/core';
+import { Component, OnInit, OnDestroy, inject, ChangeDetectorRef, NgZone, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { SupabaseService } from '../../../services/supabase.service';
 import { NewsModalComponent } from '../components/news-modal/news-modal.component';
 import { ReviewModalComponent } from '../components/review-modal/review-modal.component';
+import { AuthService } from '../../../core/auth/auth.service';
+import { EditorStorage, type EditorialChange, type EditorialTable } from '../../../core/offline/editor-storage';
+import { EditorSyncService } from '../../../core/offline/editor-sync.service';
+import { NewsService } from '../../../services/news.service';
+import { ReviewService } from '../../../services/review.service';
 import { RealtimeChannel } from '@supabase/supabase-js';
 
 @Component({
@@ -19,6 +24,21 @@ export class WriterPage implements OnInit, OnDestroy {
     private supa = inject(SupabaseService);
     private cd = inject(ChangeDetectorRef);
     private zone = inject(NgZone);
+    private auth = inject(AuthService);
+    private storage = inject(EditorStorage);
+    private news = inject(NewsService);
+    private reviews = inject(ReviewService);
+    readonly sync = inject(EditorSyncService);
+
+    saving = false;
+    saveMessage = '';
+    private loadGeneration = 0;
+
+    constructor() {
+        effect(() => {
+            if (this.sync.synced() > 0 && this.currentUserId) void this.loadData();
+        });
+    }
 
     activeTab: 'news' | 'reviews' = 'news';
     items: any[] = [];
@@ -35,21 +55,9 @@ export class WriterPage implements OnInit, OnDestroy {
     private gameGenresMap: Record<string, string> = {};
 
     async ngOnInit() {
-        const {
-            data: { session }
-        } = await this.supa.supabase.auth.getSession();
-
-        if (session?.user) {
-            this.currentUserId = session.user.id;
-
-            const { data: profile } = await this.supa.supabase
-                .from('profiles')
-                .select('role')
-                .eq('id', this.currentUserId)
-                .maybeSingle();
-
-            this.isAdmin = profile?.role === 'admin' || profile?.role === 'superadmin';
-        }
+        const editor = this.auth.editorIdentity();
+        this.currentUserId = editor?.id ?? null;
+        this.isAdmin = editor?.isAdmin ?? false;
 
         await this.loadReferenceData();
         await this.loadData(true);
@@ -58,6 +66,7 @@ export class WriterPage implements OnInit, OnDestroy {
     }
 
     ngOnDestroy() {
+        ++this.loadGeneration;
         if (this.channel) {
             this.supa.supabase.removeChannel(this.channel);
         }
@@ -70,13 +79,9 @@ export class WriterPage implements OnInit, OnDestroy {
     }
 
     async loadReferenceData() {
-        const [{ data: categories }, { data: genres }] = await Promise.all([
-            this.supa.supabase
-                .from('news_categories')
-                .select('id, name'),
-            this.supa.supabase
-                .from('game_genres')
-                .select('id, name')
+        const [categories, genres] = await Promise.all([
+            this.news.getCategories().catch(() => []),
+            this.reviews.getGenres().catch(() => []),
         ]);
 
         this.newsCategoriesMap = (categories || []).reduce((acc: Record<string, string>, item: any) => {
@@ -96,32 +101,43 @@ export class WriterPage implements OnInit, OnDestroy {
             this.cd.detectChanges();
         }
 
-        const table = this.activeTab === 'news' ? 'news_articles' : 'reviews';
+        const generation = ++this.loadGeneration;
+        const table = this.table();
+        const owner = this.currentUserId;
+        if (!owner) return;
 
-        const { data, error } = await this.supa.supabase
-            .from(table as any)
-            .select('*')
-            .order('created_at', { ascending: false });
+        let rows: any[] = [];
+        let readLocal = !this.sync.online();
+        if (!readLocal) {
+            const result = await this.supa.supabase.from(table).select('*')
+                .order('created_at', { ascending: false });
+            if (!result.error && result.data) {
+                rows = result.data;
+                if (this.auth.editorIdentity()?.id === owner) {
+                    await this.storage.saveSnapshot(owner, table, rows.filter((row) => row.author_id === owner))
+                        .catch(() => {});
+                }
+            }
+            readLocal = !!result.error && (result.status === 0 || result.status >= 500);
+        }
+        if (readLocal) {
+            rows = await this.storage.readSnapshot(owner, table).catch(() => []) ?? [];
+        }
+        if (generation !== this.loadGeneration || this.auth.editorIdentity()?.id !== owner) return;
 
         this.zone.run(() => {
-            if (!error && data) {
-                this.items = (data as any[]).map((item) => ({
-                    ...item,
-                    category_name: this.activeTab === 'news'
-                        ? (item.category_id ? this.newsCategoriesMap[item.category_id] || 'Sin categoría' : 'Sin categoría')
-                        : null,
-                    genre_name: this.activeTab === 'reviews'
-                        ? (item.genre_id ? this.gameGenresMap[item.genre_id] || 'Sin género' : 'Sin género')
-                        : null
-                }));
-            } else {
-                console.error('Error cargando contenido:', error);
-                this.items = [];
-            }
-
+            this.items = rows.map((item) => ({
+                ...item,
+                category_name: this.newsCategoriesMap[item.category_id] ?? 'Sin categoría',
+                genre_name: this.gameGenresMap[item.genre_id] ?? 'Sin género',
+            }));
             this.loading = false;
-            this.cd.detectChanges();
+            this.cd.markForCheck();
         });
+    }
+
+    private table(): EditorialTable {
+        return this.activeTab === 'news' ? 'news_articles' : 'reviews';
     }
 
     private setupRealtime() {
@@ -164,7 +180,8 @@ export class WriterPage implements OnInit, OnDestroy {
 
     canEdit(item: any) {
         if (!this.currentUserId) return false;
-        return this.isAdmin || item.author_id === this.currentUserId;
+        return (this.isAdmin || item.author_id === this.currentUserId) &&
+            !this.sync.pending().some((change) => change.table === this.table() && change.id === item.id);
     }
 
     getStatusLabel(status: string | null | undefined) {
@@ -212,6 +229,7 @@ export class WriterPage implements OnInit, OnDestroy {
     }
 
     openModal(item?: any) {
+        this.saveMessage = '';
         if (item) {
             if (!this.canEdit(item)) return;
             this.selectedItem = JSON.parse(JSON.stringify(item));
@@ -258,77 +276,75 @@ export class WriterPage implements OnInit, OnDestroy {
     }
 
     async handleSave(payload: any) {
-        if (!this.currentUserId) return;
+        const owner = this.auth.editorIdentity()?.id;
+        if (this.saving || !owner || owner !== this.currentUserId) return;
+        const title = String(payload.title ?? '').trim();
+        const content = String(payload.content ?? '').trim();
+        if (!title || !content) return;
 
-        const table = this.activeTab === 'news' ? 'news_articles' : 'reviews';
-        const isUpdate = !!payload.id;
-
-        if (isUpdate) {
-            const existing = this.items.find((item) => item.id === payload.id);
-            if (!existing || !this.canEdit(existing)) {
-                alert('No puedes modificar contenido que no es tuyo.');
-                return;
-            }
-        }
-
-        const {
-            id,
-            category_name,
-            genre_name,
-            slug,
-            ...data
-        } = payload;
-
-        const dataToSave: any = {
-            ...data,
-            last_edited_by: this.currentUserId,
-            updated_at: new Date().toISOString()
-        };
-
-        if (this.activeTab === 'news') {
-            if (dataToSave.status === 'published' && !dataToSave.published_at) {
-                dataToSave.published_at = new Date().toISOString();
-            }
-
-            if (dataToSave.status !== 'published') {
-                delete dataToSave.published_at;
-            }
-        }
-
-        let error = null;
-
-        if (isUpdate) {
-            const response = await this.supa.supabase
-                .from(table)
-                .update(dataToSave)
-                .eq('id', id);
-
-            error = response.error;
-        } else {
-            const response = await this.supa.supabase
-                .from(table)
-                .insert([
-                    {
-                        ...dataToSave,
-                        author_id: this.currentUserId
-                    }
-                ]);
-
-            error = response.error;
-        }
-
-        if (error) {
-            console.error('Error guardando contenido:', error);
-            alert('No se pudo guardar el contenido.');
+        const existing = payload.id ? this.items.find((item) => item.id === payload.id) : undefined;
+        if (payload.id && (!existing?.updated_at || !this.canEdit(existing))) {
+            this.saveMessage = 'Vuelve a cargar la publicación antes de editarla.';
             return;
         }
 
-        await this.loadReferenceData();
-        this.closeModals();
-        await this.loadData();
+        const table = this.table();
+        const id = existing?.id ?? crypto.randomUUID();
+        const queuedAt = new Date().toISOString();
+        const change: EditorialChange = {
+            key: owner + ':' + table + ':' + id,
+            operationId: crypto.randomUUID(),
+            owner,
+            table,
+            id,
+            queuedAt,
+            baseVersion: existing?.updated_at ?? null,
+            cover: payload.cover ?? null,
+            values: {
+                title,
+                content,
+                excerpt: String(payload.excerpt ?? '').trim(),
+                cover_image_url: payload.cover_image_url ?? '',
+                status: payload.status ?? 'draft',
+                buy_link: String(payload.buy_link ?? '').trim(),
+                last_edited_by: owner,
+            },
+        };
+
+        if (table === 'news_articles') {
+            change.values['category_id'] = payload.category_id || null;
+            if (change.values['status'] === 'published') {
+                change.values['published_at'] = existing?.published_at || queuedAt;
+            }
+        } else {
+            change.values['genre_id'] = payload.genre_id || null;
+            change.values['rating'] = payload.rating ?? null;
+        }
+
+        this.saving = true;
+        this.saveMessage = '';
+        try {
+            await this.sync.enqueue(change);
+            this.closeModals();
+        } catch {
+            this.saveMessage = 'No se pudo guardar en este dispositivo. Mantén el editor abierto e inténtalo de nuevo.';
+        } finally {
+            this.saving = false;
+            this.cd.markForCheck();
+        }
+    }
+
+    async discardPending(change: EditorialChange) {
+        if (confirm('¿Descartar el cambio que quedó pendiente en este dispositivo?')) {
+            await this.sync.discard(change);
+        }
     }
 
     async deleteItem(item: any) {
+        if (!this.sync.online()) {
+            this.saveMessage = 'Conéctate a Internet para eliminar una publicación.';
+            return;
+        }
         if (!this.canEdit(item)) {
             alert('No puedes borrar contenido que no es tuyo.');
             return;

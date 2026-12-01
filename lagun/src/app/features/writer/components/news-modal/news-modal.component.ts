@@ -1,7 +1,7 @@
-import { Component, EventEmitter, Input, Output, OnInit, inject, ChangeDetectorRef } from '@angular/core';
+import { Component, EventEmitter, Input, Output, OnInit, OnDestroy, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { SupabaseService } from '../../../../services/supabase.service';
+import { NewsService } from '../../../../services/news.service';
 
 @Component({
     selector: 'app-news-modal',
@@ -9,15 +9,19 @@ import { SupabaseService } from '../../../../services/supabase.service';
     imports: [CommonModule, FormsModule],
     templateUrl: './news-modal.component.html'
 })
-export class NewsModalComponent implements OnInit {
+export class NewsModalComponent implements OnInit, OnDestroy {
     @Input() item: any = null;
     @Output() close = new EventEmitter<void>();
     @Output() save = new EventEmitter<any>();
 
-    private supa = inject(SupabaseService);
+    private content = inject(NewsService);
     private cd = inject(ChangeDetectorRef);
 
-    uploading = false;
+    @Input() saving = false;
+    @Input() saveMessage = '';
+    cover: File | null = null;
+    coverPreview = '';
+    coverError = '';
     categories: any[] = [];
 
     formData: any = {
@@ -32,7 +36,6 @@ export class NewsModalComponent implements OnInit {
     };
 
     async ngOnInit() {
-        await this.loadCategories();
 
         if (this.item) {
             this.formData = {
@@ -48,18 +51,8 @@ export class NewsModalComponent implements OnInit {
         }
 
         this.cd.detectChanges();
-    }
-
-    async loadCategories() {
-        const { data, error } = await this.supa.supabase
-            .from('news_categories')
-            .select('id, name')
-            .order('name', { ascending: true });
-
-        if (!error && data) {
-            this.categories = data;
-            this.cd.detectChanges();
-        }
+        this.categories = await this.content.getCategories().catch(() => []);
+        this.cd.markForCheck();
     }
 
     closeModal(event?: Event) {
@@ -70,32 +63,28 @@ export class NewsModalComponent implements OnInit {
         this.close.emit();
     }
 
-    async uploadImage(event: any) {
-        const file = event.target?.files?.[0] || event.dataTransfer?.files?.[0];
+    selectImage(event: Event) {
+        const file = (event.target as HTMLInputElement).files?.[0];
         if (!file) return;
-
-        this.uploading = true;
-        this.cd.detectChanges();
-
-        const fileName = `${Date.now()}-${file.name}`;
-        const filePath = `news/${fileName}`;
-
-        try {
-            const { error: uploadError } = await this.supa.supabase.storage
-                .from('media')
-                .upload(filePath, file);
-
-            if (!uploadError) {
-                const { data } = this.supa.supabase.storage
-                    .from('media')
-                    .getPublicUrl(filePath);
-
-                this.formData.cover_image_url = data.publicUrl;
-            }
-        } finally {
-            this.uploading = false;
-            this.cd.detectChanges();
+        this.coverError = '';
+        if (!file.type.startsWith('image/') || file.size > 10 * 1024 * 1024) {
+            this.coverError = 'Selecciona una imagen de hasta 10 MB.';
+            return;
         }
+
+        this.resetPreview();
+        this.cover = file;
+        this.coverPreview = URL.createObjectURL(file);
+    }
+
+    private resetPreview() {
+        if (this.coverPreview) URL.revokeObjectURL(this.coverPreview);
+        this.coverPreview = '';
+        this.cover = null;
+    }
+
+    ngOnDestroy() {
+        this.resetPreview();
     }
 
     removeImage(event?: Event) {
@@ -104,12 +93,15 @@ export class NewsModalComponent implements OnInit {
             event.stopPropagation();
         }
 
+        this.resetPreview();
+        this.coverError = '';
         this.formData.cover_image_url = '';
         this.cd.detectChanges();
     }
 
     onSubmit() {
         const payload = {
+            cover: this.cover,
             id: this.formData.id ?? undefined,
             title: (this.formData.title ?? '').trim(),
             excerpt: (this.formData.excerpt ?? '').trim(),
