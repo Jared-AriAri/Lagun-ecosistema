@@ -1,7 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { AuthService } from '../core/auth/auth.service';
 import { SupabaseService } from './supabase.service';
-import { queryWithOptionalAuthor } from './publication-author-query';
 import { publicContent, readPublicContent } from '../core/offline/public-content-cache';
 
 export interface ReviewArticle {
@@ -29,27 +28,25 @@ export class ReviewService {
 
     private auth = inject(AuthService);
 
-    private publishedQuery(includeAuthor: boolean) {
-        const columns = '*, game_genres!reviews_genre_id_fkey ( name )';
-        const withAuthor = `${columns}, profiles:author_id ( id, full_name, avatar_url )` as const;
-        const table = this.supa.supabase.from('reviews');
-        return (includeAuthor ? table.select(withAuthor) : table.select(columns)).eq('status', 'published');
+    private publishedQuery() {
+        return this.supa.publicSupabase.from('reviews')
+            .select('*, game_genres!reviews_genre_id_fkey ( name )')
+            .eq('status', 'published');
     }
 
     async getPublishedReviews(recent = false): Promise<ReviewArticle[]> {
         const key = recent ? 'reviews-recent' : 'reviews-published';
-        const data = await publicContent(key, () =>
-            queryWithOptionalAuthor(this.auth.isLoggedInSnapshot(), (includeAuthor) => {
-                const query = this.publishedQuery(includeAuthor).order('created_at', { ascending: false });
-                return recent ? query.limit(6) : query;
-            }), () => readPublicContent<ReviewArticle[]>(recent ? 'reviews-published' : 'reviews-recent'));
+        const data = await publicContent(key, () => {
+            const query = this.publishedQuery().order('created_at', { ascending: false });
+            return recent ? query.limit(6) : query;
+        }, () => readPublicContent<ReviewArticle[]>(recent ? 'reviews-published' : 'reviews-recent'));
 
         const articles = (data ?? []).map((article) => this.formatArticle(article));
         return recent ? articles.slice(0, 6) : articles;
     }
 
     async getGenres(): Promise<{ id: string; name: string }[]> {
-        return await publicContent('game_genres', () => this.supa.supabase
+        return await publicContent('game_genres', () => this.supa.publicSupabase
             .from('game_genres')
             .select('id, name')
             .order('name', { ascending: true })) ?? [];
@@ -58,8 +55,7 @@ export class ReviewService {
     async getReviewBySlug(slug: string): Promise<ReviewArticle> {
         const cleanSlug = (slug || '').trim();
         const data = await publicContent('reviews-detail:' + cleanSlug,
-            () => queryWithOptionalAuthor(this.auth.isLoggedInSnapshot(), (includeAuthor) =>
-                this.publishedQuery(includeAuthor).eq('slug', cleanSlug).maybeSingle()),
+            () => this.publishedQuery().eq('slug', cleanSlug).maybeSingle(),
             async () => {
                 const recent = await readPublicContent<ReviewArticle[]>('reviews-recent');
                 const published = await readPublicContent<ReviewArticle[]>('reviews-published');
@@ -70,7 +66,12 @@ export class ReviewService {
         if (!data) {
             throw new Error(`No se encontró una reseña publicada con slug: ${cleanSlug}`);
         }
-        return this.formatArticle(data);
+        const review = this.formatArticle(data);
+        if (!navigator.onLine || !review.author_id || !this.auth.isLoggedInSnapshot()) return review;
+
+        const { data: author } = await this.supa.supabase.from('profiles')
+            .select('id, full_name, avatar_url').eq('id', review.author_id).maybeSingle();
+        return author ? { ...review, profiles: author } : review;
     }
 
     private formatArticle(article: any): ReviewArticle {

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { existsSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { elasticClient, indexAlias, isPublicationId, sources, supabaseQuery } from './backend.mjs';
 
@@ -94,7 +95,8 @@ export async function reindex() {
   console.log('Índice actualizado con ' + documents.length + ' publicaciones.');
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const entry = process.argv[1];
+if (entry && existsSync(entry) && import.meta.url === pathToFileURL(realpathSync(entry)).href) {
   reindex().catch((error) => {
     console.error(error.message);
     process.exitCode = 1;

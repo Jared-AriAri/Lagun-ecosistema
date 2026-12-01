@@ -1,6 +1,8 @@
 import { Component, OnInit, inject, signal, computed, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { map } from 'rxjs';
 import { PublicationSearchService, type PublicationSort } from '../../../services/publication-search.service';
 import { ReviewService, ReviewArticle } from '../../../services/review.service';
 
@@ -12,6 +14,8 @@ import { ReviewService, ReviewArticle } from '../../../services/review.service';
 })
 export class ReviewsListPage implements OnInit {
   private reviewService = inject(ReviewService);
+  private route = inject(ActivatedRoute);
+  private router = inject(Router);
 
   private search = inject(PublicationSearchService);
 
@@ -30,7 +34,10 @@ export class ReviewsListPage implements OnInit {
   errorMessage = signal('');
 
   searchQuery = signal('');
-  selectedGenre = signal('TODOS');
+  selectedGenre = toSignal(
+    this.route.queryParamMap.pipe(map((params) => params.get('genero')?.trim().toUpperCase() || 'TODOS')),
+    { initialValue: 'TODOS' },
+  );
   sortOrder = signal<PublicationSort>('recientes');
 
   filteredReviews = computed(() => {
@@ -108,7 +115,11 @@ export class ReviewsListPage implements OnInit {
   }
 
   filterByGenre(name: string) {
-    this.selectedGenre.set(name);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { genero: name === 'TODOS' ? null : name },
+      queryParamsHandling: 'merge',
+    });
   }
 
   setSort(order: PublicationSort) {
@@ -117,7 +128,7 @@ export class ReviewsListPage implements OnInit {
 
   clearFilters() {
     this.searchQuery.set('');
-    this.selectedGenre.set('TODOS');
+    this.filterByGenre('TODOS');
     this.sortOrder.set('recientes');
   }
 

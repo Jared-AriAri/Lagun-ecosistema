@@ -1,6 +1,8 @@
 import { Component, OnInit, inject, signal, computed, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { map } from 'rxjs';
 import { PublicationSearchService, type PublicationSort } from '../../../services/publication-search.service';
 import { NewsService, NewsArticle } from '../../../services/news.service';
 
@@ -12,6 +14,8 @@ import { NewsService, NewsArticle } from '../../../services/news.service';
 })
 export class NewsListPage implements OnInit {
   private newsService = inject(NewsService);
+  private route = inject(ActivatedRoute);
+  private router = inject(Router);
 
   private search = inject(PublicationSearchService);
 
@@ -30,7 +34,10 @@ export class NewsListPage implements OnInit {
   errorMessage = signal('');
 
   searchQuery = signal('');
-  selectedCategory = signal('TODAS');
+  selectedCategory = toSignal(
+    this.route.queryParamMap.pipe(map((params) => params.get('categoria')?.trim().toUpperCase() || 'TODAS')),
+    { initialValue: 'TODAS' },
+  );
   sortOrder = signal<PublicationSort>('recientes');
 
   filteredNews = computed(() => {
@@ -104,7 +111,11 @@ export class NewsListPage implements OnInit {
   }
 
   filterByCategory(name: string) {
-    this.selectedCategory.set(name);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { categoria: name === 'TODAS' ? null : name },
+      queryParamsHandling: 'merge',
+    });
   }
 
   toggleSort() {
@@ -114,7 +125,7 @@ export class NewsListPage implements OnInit {
 
   clearFilters() {
     this.searchQuery.set('');
-    this.selectedCategory.set('TODAS');
+    this.filterByCategory('TODAS');
     this.sortOrder.set('recientes');
   }
 

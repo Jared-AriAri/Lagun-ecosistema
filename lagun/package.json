@@ -3,10 +3,10 @@
   "version": "0.0.0",
   "scripts": {
     "ng": "ng",
-    "start": "ng serve",
-    "start:pwa": "ng build --configuration=production && node scripts/serve-pwa.mjs",
-    "build": "ng build",
-    "watch": "ng build --watch --configuration development",
+    "start": "node scripts/angular.mjs serve",
+    "start:pwa": "node scripts/angular.mjs pwa",
+    "build": "node scripts/angular.mjs build",
+    "watch": "node scripts/angular.mjs build --watch --configuration development",
     "test": "ng test"
   },
   "prettier": {

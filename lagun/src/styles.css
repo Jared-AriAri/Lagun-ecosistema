@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant hover (&:hover);
+
 :root {
   --color-bg: #05010d;
   --color-cyan: #00e5ff;
@@ -250,4 +252,145 @@ body {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+.lagun-nav-item {
+  position: relative;
+}
+
+.lagun-nav-link {
+  position: relative;
+  display: block;
+  padding-block: 0.25rem;
+  transition: color 180ms ease;
+}
+
+.lagun-nav-link::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -0.45rem;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #00e5ff, #8ad9ff, #db36ed);
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.55);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 180ms ease;
+}
+
+.lagun-nav-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 1;
+  width: 14rem;
+  padding-top: 0.65rem;
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-0.25rem);
+  transition: opacity 180ms ease, transform 180ms ease, visibility 180ms;
+}
+
+.lagun-nav-dropdown--profile {
+  left: auto;
+  right: 0;
+  width: 17.5rem;
+}
+
+.lagun-nav-dropdown--reviews {
+  width: 15rem;
+}
+
+.lagun-nav-categories {
+  padding: 0.4rem;
+  border: 1px solid rgba(0, 229, 255, 0.16);
+  border-radius: 1rem;
+  background: #0d0a15;
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.22);
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+}
+
+.lagun-nav-categories a {
+  display: block;
+  padding: 0.65rem 1rem;
+  border-radius: 0.55rem;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.lagun-nav-categories a:hover,
+.lagun-nav-categories a:focus-visible {
+  background: rgba(0, 229, 255, 0.08);
+  color: #fff;
+}
+
+.lagun-nav-link.lagun-nav-active,
+.lagun-nav-item:has(:focus-visible)>.lagun-nav-link {
+  color: #fff;
+}
+
+.lagun-nav-link.lagun-nav-active::after,
+.lagun-nav-item:has(:focus-visible)>.lagun-nav-link::after {
+  transform: scaleX(1);
+}
+
+.lagun-nav-dropdown--open,
+.lagun-nav-item:has(:focus-visible)>.lagun-nav-dropdown {
+  visibility: visible;
+  pointer-events: auto;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (hover: hover) {
+  .lagun-nav-item:hover>.lagun-nav-link {
+    color: #fff;
+  }
+
+  .lagun-nav-item:hover>.lagun-nav-link::after {
+    transform: scaleX(1);
+  }
+
+  .lagun-nav-item:hover>.lagun-nav-dropdown {
+    visibility: visible;
+    pointer-events: auto;
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .lagun-nav-link,
+  .lagun-nav-link::after,
+  .lagun-nav-dropdown,
+  .lagun-nav-categories a {
+    transition: none;
+  }
+}
+
+.lagun-nav-item {
+  position: relative;
+}
+
+.lagun-nav-item>.lagun-nav-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 225px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(8px);
+  transition: all 0.2s ease;
+  z-index: 1100;
+}
+
+.lagun-nav-item:hover>.lagun-nav-dropdown,
+.lagun-nav-item:focus-within>.lagun-nav-dropdown {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
 }

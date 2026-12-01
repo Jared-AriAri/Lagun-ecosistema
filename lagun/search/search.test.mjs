@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import handler from '../api/search.mjs';
 import { reindex } from './reindex.mjs';
 
@@ -109,3 +114,19 @@ for (const bulkFails of [false, true]) {
     }
   });
 }
+
+test('ejecuta el indexador desde una ruta enlazada', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'lagun-search-cli-'));
+  try {
+    const launcher = join(directory, 'reindex.mjs');
+    symlinkSync(fileURLToPath(new URL('./reindex.mjs', import.meta.url)), launcher);
+    const result = spawnSync(process.execPath, [launcher], {
+      encoding: 'utf8',
+      env: { ...process.env, ELASTICSEARCH_URL: '' },
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Faltan las variables de Elasticsearch/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

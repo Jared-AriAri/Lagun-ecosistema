@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { createClient, SupabaseClient, RealtimeChannel } from '@supabase/supabase-js';
-import { environment } from '../../environments/environment';
+import { supabaseConfig } from '../../environments/supabase-config';
 
 export interface SyncMessage {
     type: string;
@@ -17,7 +17,8 @@ export class RealtimeSyncService {
     lastMessage = signal<SyncMessage | null>(null);
 
     constructor() {
-        this.supabase = createClient(environment.supabaseUrl, environment.supabaseAnonKey);
+        const { url, anonKey } = supabaseConfig();
+        this.supabase = createClient(url, anonKey);
     }
 
     connect(): void {

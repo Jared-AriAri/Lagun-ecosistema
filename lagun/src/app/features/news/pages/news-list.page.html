@@ -79,7 +79,7 @@
                             </button>
 
                             <button type="button"
-                                (click)="searchQuery.set(''); selectedCategory.set('TODAS'); sortOrder.set('recientes')"
+                                (click)="clearFilters()"
                                 class="px-4 py-3 rounded-2xl bg-white/[0.04] text-white/45 border border-white/10 text-[10px] font-black uppercase tracking-[0.2em] hover:text-white/80 hover:bg-white/[0.06] transition-all">
                                 Limpiar
                             </button>
@@ -113,7 +113,7 @@
             <p class="text-white/35 text-sm mt-4 uppercase tracking-[0.18em]">Ajusta la búsqueda o cambia los filtros
                 activos</p>
             <button type="button"
-                (click)="searchQuery.set(''); selectedCategory.set('TODAS'); sortOrder.set('recientes')"
+                (click)="clearFilters()"
                 class="mt-8 px-7 py-4 rounded-2xl bg-cyan-500 text-black text-[10px] font-black uppercase tracking-[0.25em] shadow-[0_0_25px_rgba(0,229,255,0.18)]">
                 Limpiar filtros
             </button>

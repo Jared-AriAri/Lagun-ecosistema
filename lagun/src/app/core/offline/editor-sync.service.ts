@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { environment } from '../../../environments/environment';
+import { supabaseConfig } from '../../../environments/supabase-config';
 import { AuthService } from '../auth/auth.service';
 import { EditorStorage, type EditorialChange } from './editor-storage';
 
@@ -78,7 +78,8 @@ export class EditorSyncService {
         if (!session || !owner || this.auth.editorIdentity()?.id !== owner) return;
 
         // Pin these operations to the verified account even if a tab signs in as someone else.
-        const client = createClient(environment.supabaseUrl, environment.supabaseAnonKey, {
+        const { url, anonKey } = supabaseConfig();
+        const client = createClient(url, anonKey, {
             accessToken: async () => session.access_token,
         });
         const send = async () => {

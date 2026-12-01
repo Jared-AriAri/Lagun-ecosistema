@@ -9,7 +9,7 @@ This project was generated using [Angular CLI](https://github.com/angular/angula
 To start a local development server, run:
 
 ```bash
-ng serve
+npm start
 ```
 
 ## PWA en localhost
@@ -37,9 +37,8 @@ Con una instancia de Elasticsearch disponible, guarda sus variables
 ignora ese archivo. Desde `lagun`, ejecuta:
 
 ```bash
-npm run build
 node --env-file=.env.search.local search/reindex.mjs
-node --env-file=.env.search.local scripts/serve-pwa.mjs
+npm run start:pwa
 ```
 
 Abre [Noticias en la PWA local](http://localhost:4201/news). El servidor de
@@ -68,7 +67,9 @@ puerto 4201, puedes indicar otro con `PWA_PORT=4202`.
    `/api/search?type=news&q=Gers`. La API responde con hasta 100 identificadores
    de publicaciones ordenados con el criterio solicitado.
 
-Las claves privadas de Elasticsearch se guardan en Vercel y GitHub. Para
+La compilación de Angular usa `SUPABASE_URL` y `SUPABASE_ANON_KEY`.
+En local, los comandos de npm también leen `.env.search.local` y `.env`.
+Las claves privadas de Elasticsearch se guardan en el servidor. Para
 verificar el código localmente, ejecuta `node --test search/search.test.mjs`
 y `npm test -- --watch=false` desde `lagun`. Para comprobar la PWA y su
 service worker, sirve la salida de producción de `npm run build` en
